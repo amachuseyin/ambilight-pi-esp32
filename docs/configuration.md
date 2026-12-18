@@ -16,7 +16,7 @@ Important fields:
 - `preview_fps`, `performance_fps`: frame-rate targets with camera preview on/off.
 - `rotate`: corrected-screen rotation in degrees.
 - `led_mode`: `camera`, `solid`, `rainbow`, `party`, or `off`.
-- `party_effect`: `audio`, `house`, `color_beat`, `chase`, `strobe`, `plasma`, or `rainbow`.
+- `party_effect`: microphone-reactive `audio`, `audio_ripple`, `audio_plasma`, `audio_bands`, or `audio_sparkle`; generated `house`, `color_beat`, `chase`, `strobe`, `plasma`, `nebula`, `lava`, or `rainbow`.
 - `party_bpm`, `party_speed`, `party_intensity`: generated-effect timing and strength.
 - `party_color_1`, `party_color_2`: custom effect colors in `#rrggbb` format.
 - `color_order`: channel order sent to the ESP32.

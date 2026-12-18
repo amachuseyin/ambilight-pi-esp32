@@ -109,7 +109,10 @@ def clamp_u8(value):
 
 CHANNEL_ORDERS = ("rgb", "rbg", "grb", "gbr", "brg", "bgr")
 LED_MODES = ("camera", "solid", "rainbow", "party", "off")
-PARTY_EFFECTS = ("audio", "house", "color_beat", "chase", "strobe", "plasma", "rainbow")
+PARTY_EFFECTS = (
+    "audio", "audio_ripple", "audio_plasma", "audio_bands", "audio_sparkle",
+    "house", "color_beat", "chase", "strobe", "plasma", "nebula", "lava", "rainbow",
+)
 
 
 def apply_saturation(r, g, b, saturation):
@@ -441,55 +444,100 @@ def mode_colors(args, n_total, elapsed):
     audio_age = time.time() - getattr(args, "_last_audio_update", 0.0)
     audio_level = max(0.0, min(1.0, float(getattr(args, "audio_level", 0.0)))) if audio_age < 1.0 else 0.0
     audio_bass = max(0.0, min(1.0, float(getattr(args, "audio_bass", 0.0)))) if audio_age < 1.0 else 0.0
-    audio_beat = max(0.0, min(1.0, float(getattr(args, "audio_beat", 0.0)))) if audio_age < 0.35 else 0.0
+    audio_mid = max(0.0, min(1.0, float(getattr(args, "audio_mid", 0.0)))) if audio_age < 1.0 else 0.0
+    audio_high = max(0.0, min(1.0, float(getattr(args, "audio_high", 0.0)))) if audio_age < 1.0 else 0.0
+    audio_onset = max(0.0, min(1.0, float(getattr(args, "audio_onset", 0.0)))) if audio_age < 1.0 else 0.0
+    beat_age = time.time() - getattr(args, "_last_audio_beat", 0.0)
+    audio_beat = float(np.exp(-beat_age * 7.0)) if beat_age < 0.8 else 0.0
+    audio_bpm = max(0.0, min(240.0, float(getattr(args, "audio_bpm", 0.0)))) if audio_age < 2.0 else 0.0
+    if effect.startswith("audio") and audio_bpm >= 40.0:
+        bpm = audio_bpm
     beats = elapsed * bpm / 60.0
     beat_index = int(beats)
     beat_phase = beats % 1.0
     kick = float(np.exp(-beat_phase * 8.0))
-    colors = []
-    for i in range(n_total):
-        position = i / max(1, n_total)
-        if args.led_mode != "party" or effect == "rainbow":
-            hue = (position + elapsed * speed * 0.04) % 1.0
+    position = np.arange(n_total, dtype=np.float32) / max(1, n_total)
+    first = np.asarray(color_a, dtype=np.float32)
+    second = np.asarray(color_b, dtype=np.float32)
+
+    def blend_colors(amount):
+        amount = np.asarray(amount, dtype=np.float32)
+        if amount.ndim == 0:
+            return first + (second - first) * amount
+        return first[None, :] + (second - first)[None, :] * amount[:, None]
+
+    def finish(rgb):
+        rgb = np.asarray(rgb, dtype=np.float32)
+        if rgb.ndim == 1:
+            rgb = np.tile(rgb, (n_total, 1))
+        channel_index = {"r": 0, "g": 1, "b": 2}
+        order = [channel_index[name] for name in args.color_order]
+        return np.clip(np.rint(rgb[:, order]), 0, 255).astype(np.uint8).tolist()
+
+    if args.led_mode != "party" or effect == "rainbow":
+        colors = []
+        for value in position:
+            hue = (float(value) + elapsed * speed * 0.04) % 1.0
             r, g, b = colorsys.hsv_to_rgb(hue, 1.0, 1.0)
-            rgb = (r * 255, g * 255, b * 255)
-        elif effect == "audio":
-            # Live levels arrive from the dashboard or laptop audio client.
-            # Bass expands a pulse around the perimeter, while detected beats
-            # flash the accent color without requiring audio hardware on the Pi.
-            wave = 0.5 + 0.5 * np.sin((position * (2.0 + audio_bass * 4.0) - elapsed * speed * (0.3 + audio_level)) * np.pi * 2.0)
-            base = mix_rgb(color_a, color_b, wave)
-            beat_color = mix_rgb(base, color_b, audio_beat)
-            energy = 0.06 + audio_level * 0.55 + audio_bass * 0.35 + audio_beat * 0.55
-            rgb = scale_rgb(beat_color, intensity * min(1.25, energy))
-        elif effect == "house":
-            # Four-on-the-floor kick: a whole-strip pulse plus a travelling
-            # highlight, synchronized to the configured BPM.
-            blend = 0.5 + 0.5 * np.sin((position * 2.0 - beats * speed * 0.25) * np.pi * 2.0)
-            base = mix_rgb(color_a, color_b, blend)
-            highlight = max(0.0, 1.0 - abs(position - ((beats * 0.125 * speed) % 1.0)) * 8.0)
-            rgb = scale_rgb(base, intensity * (0.12 + 0.70 * kick + 0.35 * highlight))
-        elif effect == "color_beat":
-            primary, secondary = (color_a, color_b) if beat_index % 2 == 0 else (color_b, color_a)
-            spread = 0.5 + 0.5 * np.sin((position * 2.0 + beat_index * 0.5) * np.pi * 2.0)
-            rgb = scale_rgb(mix_rgb(primary, secondary, spread * (1.0 - kick)), intensity * (0.18 + 0.82 * kick))
-        elif effect == "chase":
-            head = (beats * speed * 0.25) % 1.0
-            distance = min((position - head) % 1.0, (head - position) % 1.0)
-            trail = max(0.0, 1.0 - distance * 10.0)
-            rgb = scale_rgb(mix_rgb(color_b, color_a, trail), intensity * (0.08 + 0.92 * trail))
-        elif effect == "strobe":
-            on = beat_phase < 0.13
-            selected = color_a if beat_index % 2 == 0 else color_b
-            rgb = scale_rgb(selected, intensity if on else 0.0)
-        else:  # plasma
-            wave_a = np.sin((position * 3.0 + beats * speed * 0.18) * np.pi * 2.0)
-            wave_b = np.sin((position * 7.0 - beats * speed * 0.11) * np.pi * 2.0)
-            blend = (wave_a + wave_b + 2.0) / 4.0
-            shimmer = 0.35 + 0.65 * (0.5 + 0.5 * np.sin((position * 5.0 + beats * 0.25) * np.pi * 2.0))
-            rgb = scale_rgb(mix_rgb(color_a, color_b, blend), intensity * shimmer)
-        colors.append(ordered_rgb_color(*rgb, args.color_order))
-    return colors
+            colors.append(ordered_rgb_color(r * 255, g * 255, b * 255, args.color_order))
+        return colors
+    if effect == "audio":
+        wave = 0.5 + 0.5 * np.sin((position * (2.0 + audio_bass * 4.0) - elapsed * speed * (0.3 + audio_level)) * np.pi * 2.0)
+        base = blend_colors(wave)
+        beat_color = base + (second[None, :] - base) * audio_beat
+        energy = intensity * min(1.25, 0.06 + audio_level * 0.55 + audio_bass * 0.35 + audio_beat * 0.55)
+        return finish(beat_color * energy)
+    if effect == "audio_ripple":
+        center = (0.5 + 0.28 * np.sin(elapsed * speed * 0.7)) % 1.0
+        distance = np.minimum((position - center) % 1.0, (center - position) % 1.0)
+        ring = np.maximum(0.0, np.cos((distance * 24.0 - beat_age * 11.0) * np.pi)) ** 5
+        return finish(blend_colors(ring) * (intensity * (0.05 + audio_level * 0.35 + ring * audio_beat))[:, None])
+    if effect == "audio_plasma":
+        wave_a = np.sin((position * (3.0 + audio_mid * 4.0) + elapsed * speed * (0.2 + audio_bass)) * np.pi * 2.0)
+        wave_b = np.sin((position * 7.0 - elapsed * speed * (0.12 + audio_high)) * np.pi * 2.0)
+        blend = (wave_a + wave_b + 2.0) / 4.0
+        return finish(blend_colors(blend) * intensity * (0.08 + audio_level * 0.55 + audio_beat * 0.55))
+    if effect == "audio_bands":
+        band = (position * 6.0).astype(np.int32) % 3
+        energies = np.asarray((audio_bass, audio_mid, audio_high), dtype=np.float32)[band]
+        band_colors = np.asarray((first, (first + second) * 0.5, second), dtype=np.float32)[band]
+        return finish(band_colors * (intensity * (0.04 + energies * 0.9 + audio_beat * 0.25))[:, None])
+    if effect == "audio_sparkle":
+        indices = np.arange(n_total, dtype=np.float32)
+        noise = 0.5 + 0.5 * np.sin((indices * 91.7 + int(elapsed * 45.0) * 37.1) * 12.9898)
+        sparkle = np.maximum(0.0, (noise - (0.93 - audio_high * 0.25)) * 12.0)
+        scale = intensity * (0.04 + audio_level * 0.25 + sparkle + audio_onset * 0.4)
+        return finish(blend_colors(noise) * scale[:, None])
+    if effect == "house":
+        blend = 0.5 + 0.5 * np.sin((position * 2.0 - beats * speed * 0.25) * np.pi * 2.0)
+        highlight = np.maximum(0.0, 1.0 - np.abs(position - ((beats * 0.125 * speed) % 1.0)) * 8.0)
+        return finish(blend_colors(blend) * (intensity * (0.12 + 0.70 * kick + 0.35 * highlight))[:, None])
+    if effect == "color_beat":
+        primary, secondary = (first, second) if beat_index % 2 == 0 else (second, first)
+        spread = 0.5 + 0.5 * np.sin((position * 2.0 + beat_index * 0.5) * np.pi * 2.0)
+        rgb = primary[None, :] + (secondary - primary)[None, :] * (spread * (1.0 - kick))[:, None]
+        return finish(rgb * intensity * (0.18 + 0.82 * kick))
+    if effect == "chase":
+        head = (beats * speed * 0.25) % 1.0
+        distance = np.minimum((position - head) % 1.0, (head - position) % 1.0)
+        trail = np.maximum(0.0, 1.0 - distance * 10.0)
+        rgb = second[None, :] + (first - second)[None, :] * trail[:, None]
+        return finish(rgb * (intensity * (0.08 + 0.92 * trail))[:, None])
+    if effect == "strobe":
+        selected = first if beat_index % 2 == 0 else second
+        return finish(selected * (intensity if beat_phase < 0.13 else 0.0))
+    if effect == "plasma":
+        wave_a = np.sin((position * 3.0 + beats * speed * 0.18) * np.pi * 2.0)
+        wave_b = np.sin((position * 7.0 - beats * speed * 0.11) * np.pi * 2.0)
+        blend = (wave_a + wave_b + 2.0) / 4.0
+        shimmer = 0.35 + 0.65 * (0.5 + 0.5 * np.sin((position * 5.0 + beats * 0.25) * np.pi * 2.0))
+        return finish(blend_colors(blend) * (intensity * shimmer)[:, None])
+    if effect == "nebula":
+        cloud = 0.5 + 0.25 * np.sin((position * 2.0 + elapsed * speed * 0.07) * np.pi * 2.0)
+        cloud += 0.25 * np.sin((position * 9.0 - elapsed * speed * 0.11) * np.pi * 2.0)
+        return finish(blend_colors(cloud) * (intensity * (0.22 + cloud * 0.7))[:, None])
+    blob = np.maximum(0.0, np.sin((position * 3.0 - elapsed * speed * 0.10) * np.pi * 2.0)) ** 3
+    return finish(blend_colors(blob * 0.35) * (intensity * (0.18 + 0.82 * blob))[:, None])
 
 
 def make_mock_frame(colors, top, bottom, left, right, color_order, width=320, height=180):
@@ -810,7 +858,11 @@ CALIBRATION_FIELDS = {
     "party_color_2": normalize_hex_color,
     "audio_level": float,
     "audio_bass": float,
+    "audio_mid": float,
+    "audio_high": float,
+    "audio_onset": float,
     "audio_beat": float,
+    "audio_bpm": float,
     "send_frame": parse_bool,
     "red_gain": float,
     "green_gain": float,
@@ -862,7 +914,11 @@ def calibration_config(args):
         "party_color_2": args.party_color_2,
         "audio_level": args.audio_level,
         "audio_bass": args.audio_bass,
+        "audio_mid": args.audio_mid,
+        "audio_high": args.audio_high,
+        "audio_onset": args.audio_onset,
         "audio_beat": args.audio_beat,
+        "audio_bpm": args.audio_bpm,
         "send_frame": args.send_frame,
         "preview_fps": args.preview_fps,
         "performance_fps": args.performance_fps,
@@ -935,7 +991,9 @@ def apply_calibration_update(args, data):
             continue
         if field == "party_intensity" and not 0.05 <= value <= 1.0:
             continue
-        if field in {"audio_level", "audio_bass", "audio_beat"} and not 0.0 <= value <= 1.0:
+        if field in {"audio_level", "audio_bass", "audio_mid", "audio_high", "audio_onset", "audio_beat"} and not 0.0 <= value <= 1.0:
+            continue
+        if field == "audio_bpm" and not 0.0 <= value <= 240.0:
             continue
         if field in {"red_gain", "green_gain", "blue_gain", "saturation", "black_level", "brightness", "sample_depth", "sample_inset", "top_sample_inset", "right_sample_inset", "bottom_sample_inset", "left_sample_inset", "smoothing_attack", "smoothing_decay", "smoothing_threshold"} and value < 0:
             continue
@@ -948,8 +1006,10 @@ def apply_calibration_update(args, data):
         if field in {"smoothing_attack", "smoothing_decay"} and value > 1:
             continue
         setattr(args, field, value)
-        if field in {"audio_level", "audio_bass", "audio_beat"}:
+        if field in {"audio_level", "audio_bass", "audio_mid", "audio_high", "audio_onset", "audio_beat", "audio_bpm"}:
             args._last_audio_update = time.time()
+        if field == "audio_beat" and value > 0.5:
+            args._last_audio_beat = time.time()
         if field in {"sample_depth", "sample_inset", "top_sample_inset", "right_sample_inset", "bottom_sample_inset", "left_sample_inset"}:
             args._zones_dirty = True
         changed.append(field)
@@ -1423,8 +1483,13 @@ def parse_args():
     args._zones_dirty = False
     args.audio_level = 0.0
     args.audio_bass = 0.0
+    args.audio_mid = 0.0
+    args.audio_high = 0.0
+    args.audio_onset = 0.0
     args.audio_beat = 0.0
+    args.audio_bpm = 0.0
     args._last_audio_update = 0.0
+    args._last_audio_beat = 0.0
     return args
 
 

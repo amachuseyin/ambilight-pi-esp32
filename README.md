@@ -172,7 +172,7 @@ The current example uses:
 
 ```json
 "led_order": "left-top-right-bottom",
-"color_order": "bgr",
+"color_order": "rgb",
 "red_gain": 1.0,
 "green_gain": 0.92,
 "blue_gain": 0.85
@@ -238,11 +238,14 @@ The Modes tab provides:
 - Solid custom color.
 - Rainbow flow.
 - BPM-driven House Pulse, Color Beat, Beat Chase, Beat Strobe, and Plasma.
-- Live microphone mode.
+- Live microphone modes: Pulse, Ripple, Plasma, Frequency Bands, and Sparkle.
+- Generative Nebula and Lava Flow modes.
 - LEDs off.
 
 The BPM modes do not require a microphone. Set their BPM to match a track. The
-microphone mode reacts to actual volume, bass energy, and detected beats.
+microphone modes react to volume, bass/mid/high energy, transient onsets,
+detected beats, and automatically estimated BPM. The dashboard shows a live
+wave/level graph and frequency meters.
 
 ### Laptop microphone
 
@@ -261,8 +264,11 @@ python audio_client.py --server ws://ambilight.local:8765
 
 macOS will ask for microphone permission for Terminal or your terminal app.
 Press Ctrl+C to stop. No audio recording leaves the laptop: the client sends
-only normalized level, bass, and beat values. If mDNS is unavailable, replace
+only normalized level, frequency-band, onset, beat, and BPM values. If mDNS is unavailable, replace
 `ambilight.local` with the Pi IP address.
+
+The audio client uses a controller-only WebSocket connection, automatically
+reconnects after Wi-Fi interruptions, and does not receive the LED frame stream.
 
 ## Latency Tuning
 

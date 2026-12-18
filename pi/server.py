@@ -29,6 +29,7 @@ import websockets
 
 viewers = set()
 producers = set()
+controllers = set()
 client_info = {}
 telemetry_by_peer = {}
 last_config = None  # cache so late-joining viewers get the current zone layout
@@ -159,6 +160,45 @@ async def handler(websocket):
             producers.discard(websocket)
             client_info.pop(websocket, None)
             print("Producer disconnected.")
+    elif role == "controller":
+        controllers.add(websocket)
+        print(f"Controller connected. ({len(controllers)} total)")
+        try:
+            async for message in websocket:
+                if not isinstance(message, str):
+                    continue
+                try:
+                    data = json.loads(message)
+                except json.JSONDecodeError:
+                    continue
+                if data.get("type") not in {"calibration", "command"}:
+                    continue
+
+                dead = set()
+                for producer in list(producers):
+                    try:
+                        await producer.send(message)
+                    except websockets.ConnectionClosed:
+                        dead.add(producer)
+                producers.difference_update(dead)
+
+                # Audio controllers publish tiny analysis packets to open
+                # dashboards, but never receive the high-rate LED frame stream.
+                values = data.get("values", {})
+                if data.get("type") == "calibration" and "audio_level" in values:
+                    dead_viewers = set()
+                    for viewer in list(viewers):
+                        try:
+                            await viewer.send(message)
+                        except websockets.ConnectionClosed:
+                            dead_viewers.add(viewer)
+                    viewers.difference_update(dead_viewers)
+        except websockets.ConnectionClosed as exc:
+            print(f"Controller connection closed ({exc.code}).")
+        finally:
+            controllers.discard(websocket)
+            client_info.pop(websocket, None)
+            print(f"Controller disconnected. ({len(controllers)} total)")
     else:
         viewers.add(websocket)
         print(f"Viewer connected. ({len(viewers)} total)")
@@ -202,8 +242,10 @@ def public_status():
         "uptime_sec": round(now - started_at, 1),
         "viewers": len(viewers),
         "producers": len(producers),
+        "controllers": len(controllers),
         "viewer_peers": [client_info.get(v, {}).get("peer") for v in viewers],
         "producer_peers": [client_info.get(p, {}).get("peer") for p in producers],
+        "controller_peers": [client_info.get(c, {}).get("peer") for c in controllers],
         "frames_routed": frames_routed,
         "frames_dropped": frames_dropped,
         "fps": round(current_fps, 1),

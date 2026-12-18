@@ -222,6 +222,20 @@
       background: linear-gradient(90deg, #06b6d4, #8b5cf6, #ec4899);
       transition: width 60ms linear;
     }
+    #audioVisualizer {
+      width: 100%;
+      height: 150px;
+      display: block;
+      margin-top: 10px;
+      border: 1px solid #3b3f4a;
+      border-radius: 10px;
+      background: #090a0d;
+    }
+    #audioStats {
+      margin-top: 7px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: #c4b5fd;
+    }
     .swatches {
       display: grid;
       grid-template-columns: repeat(4, 1fr);
@@ -403,13 +417,23 @@
       <div class="control">
         <label for="party_effect">Style</label>
         <select id="party_effect">
-          <option value="audio">Live microphone</option>
+          <optgroup label="Microphone reactive">
+            <option value="audio">Audio pulse</option>
+            <option value="audio_ripple">Audio ripple</option>
+            <option value="audio_plasma">Audio plasma</option>
+            <option value="audio_bands">Audio frequency bands</option>
+            <option value="audio_sparkle">Audio sparkle</option>
+          </optgroup>
+          <optgroup label="BPM / automatic">
           <option value="house">House pulse</option>
           <option value="color_beat">Color beat</option>
           <option value="chase">Beat chase</option>
           <option value="strobe">Beat strobe</option>
           <option value="plasma">Plasma</option>
+          <option value="nebula">Nebula</option>
+          <option value="lava">Lava flow</option>
           <option value="rainbow">Rainbow flow</option>
+          </optgroup>
         </select>
         <span></span>
       </div>
@@ -439,7 +463,9 @@
         <button id="toggleMicrophone">Start microphone mode</button>
       </div>
       <div class="meter" aria-label="Microphone level"><span id="microphoneMeter"></span></div>
-      <p class="hint" id="microphoneStatus">Microphone is off. Audio stays in this browser; only level, bass, and beat values are sent to the Pi.</p>
+      <canvas id="audioVisualizer" width="900" height="220" aria-label="Live microphone waveform and frequency levels"></canvas>
+      <div id="audioStats">Level 0% · Bass 0% · Mid 0% · High 0% · BPM —</div>
+      <p class="hint" id="microphoneStatus">Microphone is off. Audio stays local; only level, frequency-band, beat, and estimated-BPM values are sent to the Pi.</p>
       <div class="buttons">
         <button id="togglePreview">Turn preview off — low latency</button>
       </div>
@@ -595,7 +621,11 @@
       party_color_2: "#00d9ff",
       audio_level: 0,
       audio_bass: 0,
+      audio_mid: 0,
+      audio_high: 0,
+      audio_onset: 0,
       audio_beat: 0,
+      audio_bpm: 0,
       send_frame: true,
       preview_fps: 20,
       performance_fps: 50,
@@ -633,7 +663,11 @@
       party_color_2: "#00d9ff",
       audio_level: 0,
       audio_bass: 0,
+      audio_mid: 0,
+      audio_high: 0,
+      audio_onset: 0,
       audio_beat: 0,
+      audio_bpm: 0,
       send_frame: true,
       preview_fps: 20,
       performance_fps: 50,
@@ -644,7 +678,7 @@
       black_level: 35,
       brightness: 1.0,
       led_offset: 0,
-      color_order: "bgr",
+      color_order: "rgb",
       color_matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1],
       blackbar_detect: true,
       blackbar_threshold: 22,
@@ -685,6 +719,8 @@
     let microphoneFrame = null;
     let microphoneLastBeat = 0;
     const microphoneEnergy = [];
+    const microphoneBeatTimes = [];
+    const audioHistory = Array(96).fill(0);
 
     function setStatus(text, cls = "") {
       statusEl.textContent = text;
@@ -793,12 +829,59 @@
         type: "calibration",
         values: {
           led_mode: "party",
-          party_effect: "audio",
+          party_effect: state.party_effect.startsWith("audio") ? state.party_effect : "audio",
           audio_level: state.audio_level,
           audio_bass: state.audio_bass,
-          audio_beat: state.audio_beat
+          audio_mid: state.audio_mid,
+          audio_high: state.audio_high,
+          audio_onset: state.audio_onset,
+          audio_beat: state.audio_beat,
+          audio_bpm: state.audio_bpm
         }
       }));
+    }
+
+    function updateAudioVisualizer(values = state) {
+      const level = Math.max(0, Math.min(1, Number(values.audio_level || 0)));
+      const bass = Math.max(0, Math.min(1, Number(values.audio_bass || 0)));
+      const mid = Math.max(0, Math.min(1, Number(values.audio_mid || 0)));
+      const high = Math.max(0, Math.min(1, Number(values.audio_high || 0)));
+      const beat = Number(values.audio_beat || 0);
+      const bpm = Number(values.audio_bpm || 0);
+      audioHistory.push(Math.max(level, bass));
+      audioHistory.shift();
+      document.getElementById("microphoneMeter").style.width = `${Math.round(Math.max(level, bass) * 100)}%`;
+      document.getElementById("audioStats").textContent = `Level ${Math.round(level * 100)}% · Bass ${Math.round(bass * 100)}% · Mid ${Math.round(mid * 100)}% · High ${Math.round(high * 100)}% · BPM ${bpm >= 40 ? bpm.toFixed(0) : "—"}`;
+
+      const canvas = document.getElementById("audioVisualizer");
+      const ctx = canvas.getContext("2d");
+      const w = canvas.width;
+      const h = canvas.height;
+      ctx.fillStyle = beat > 0.5 ? "#16102c" : "#090a0d";
+      ctx.fillRect(0, 0, w, h);
+      const gradient = ctx.createLinearGradient(0, 0, w, 0);
+      gradient.addColorStop(0, "#06b6d4");
+      gradient.addColorStop(0.5, "#8b5cf6");
+      gradient.addColorStop(1, "#ec4899");
+      ctx.strokeStyle = gradient;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      audioHistory.forEach((sample, index) => {
+        const x = index * w / (audioHistory.length - 1);
+        const y = h * 0.58 - sample * h * 0.46;
+        if (index === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+      const bands = [["BASS", bass, "#06b6d4"], ["MID", mid, "#8b5cf6"], ["HIGH", high, "#ec4899"]];
+      bands.forEach(([label, value, color], index) => {
+        const x = 25 + index * 125;
+        const barH = value * 70;
+        ctx.fillStyle = color;
+        ctx.fillRect(x, h - 18 - barH, 88, barH);
+        ctx.fillStyle = "#d4d4d8";
+        ctx.font = "18px system-ui";
+        ctx.fillText(label, x, h - 2);
+      });
     }
 
     function stopMicrophone() {
@@ -810,8 +893,12 @@
       microphoneContext = null;
       state.audio_level = 0;
       state.audio_bass = 0;
+      state.audio_mid = 0;
+      state.audio_high = 0;
+      state.audio_onset = 0;
       state.audio_beat = 0;
-      document.getElementById("microphoneMeter").style.width = "0%";
+      state.audio_bpm = 0;
+      updateAudioVisualizer();
       document.getElementById("toggleMicrophone").textContent = "Start microphone mode";
       document.getElementById("microphoneStatus").textContent = "Microphone is off.";
       sendAudioLevels();
@@ -830,11 +917,13 @@
         microphoneContext = new AudioContext();
         const source = microphoneContext.createMediaStreamSource(microphoneStream);
         const analyser = microphoneContext.createAnalyser();
-        analyser.fftSize = 1024;
-        analyser.smoothingTimeConstant = 0.55;
+        analyser.fftSize = 2048;
+        analyser.smoothingTimeConstant = 0.25;
         source.connect(analyser);
         const spectrum = new Uint8Array(analyser.frequencyBinCount);
+        const previousSpectrum = new Uint8Array(analyser.frequencyBinCount);
         const waveform = new Uint8Array(analyser.fftSize);
+        let previousPeak = 0;
         state.led_mode = "party";
         state.party_effect = "audio";
         renderControls();
@@ -853,22 +942,52 @@
           const binHz = microphoneContext.sampleRate / analyser.fftSize;
           const bassStart = Math.max(1, Math.floor(40 / binHz));
           const bassEnd = Math.min(spectrum.length, Math.ceil(180 / binHz));
-          let bassSum = 0;
+          const midEnd = Math.min(spectrum.length, Math.ceil(2000 / binHz));
+          const highEnd = Math.min(spectrum.length, Math.ceil(8000 / binHz));
+          let bassSum = 0, midSum = 0, highSum = 0, flux = 0, peak = 0;
+          for (const sample of waveform) peak = Math.max(peak, Math.abs(sample - 128) / 128);
+          for (let i = 0; i < spectrum.length; i++) {
+            flux += Math.max(0, spectrum[i] - previousSpectrum[i]);
+            previousSpectrum[i] = spectrum[i];
+          }
           for (let i = bassStart; i < bassEnd; i++) bassSum += spectrum[i];
+          for (let i = bassEnd; i < midEnd; i++) midSum += spectrum[i];
+          for (let i = midEnd; i < highEnd; i++) highSum += spectrum[i];
           const bassRaw = bassSum / Math.max(1, bassEnd - bassStart) / 255;
+          const midRaw = midSum / Math.max(1, midEnd - bassEnd) / 255;
+          const highRaw = highSum / Math.max(1, highEnd - midEnd) / 255;
           const level = Math.min(1, rms * 4.5);
           const bass = Math.min(1, bassRaw * 2.4);
-          const energy = bass * 0.75 + level * 0.25;
+          const mid = Math.min(1, midRaw * 2.8);
+          const high = Math.min(1, highRaw * 3.4);
+          const onset = Math.min(1, flux / spectrum.length / 28);
+          const energy = Math.max(bass * 0.45 + level * 0.55, onset, peak * 0.75);
           microphoneEnergy.push(energy);
-          if (microphoneEnergy.length > 45) microphoneEnergy.shift();
+          if (microphoneEnergy.length > 80) microphoneEnergy.shift();
           const average = microphoneEnergy.reduce((a, b) => a + b, 0) / microphoneEnergy.length;
           const now = performance.now();
-          const beat = energy > Math.max(0.12, average * 1.38) && now - microphoneLastBeat > 240;
-          if (beat) microphoneLastBeat = now;
+          const beat = (peak > Math.max(0.18, previousPeak * 1.22) || onset > Math.max(0.10, average * 1.35)) && energy > Math.max(0.08, average * 1.18) && now - microphoneLastBeat > 90;
+          previousPeak = peak * 0.55 + previousPeak * 0.45;
+          if (beat) {
+            const interval = microphoneLastBeat ? (now - microphoneLastBeat) / 1000 : 0;
+            microphoneLastBeat = now;
+            if (interval >= 0.25 && interval <= 1.5) {
+              microphoneBeatTimes.push(interval);
+              if (microphoneBeatTimes.length > 8) microphoneBeatTimes.shift();
+              const sorted = [...microphoneBeatTimes].sort((a, b) => a - b);
+              let bpm = 60 / sorted[Math.floor(sorted.length / 2)];
+              while (bpm < 70) bpm *= 2;
+              while (bpm > 180) bpm /= 2;
+              state.audio_bpm = state.audio_bpm ? state.audio_bpm * 0.72 + bpm * 0.28 : bpm;
+            }
+          }
           state.audio_level = level;
           state.audio_bass = bass;
+          state.audio_mid = mid;
+          state.audio_high = high;
+          state.audio_onset = onset;
           state.audio_beat = beat ? 1 : 0;
-          document.getElementById("microphoneMeter").style.width = `${Math.round(Math.max(level, bass) * 100)}%`;
+          updateAudioVisualizer();
           sendAudioLevels();
           microphoneFrame = requestAnimationFrame(analyze);
         };
@@ -1028,7 +1147,7 @@
       sendCalibration();
     });
     document.getElementById("party_effect").addEventListener("change", (event) => {
-      if (microphoneStream && event.target.value !== "audio") stopMicrophone();
+      if (microphoneStream && !event.target.value.startsWith("audio")) stopMicrophone();
       state.party_effect = event.target.value;
       state.led_mode = "party";
       renderControls();
@@ -1134,6 +1253,7 @@
       systemStatusEl.textContent = [
         `ESP/viewers: ${data.viewers} ${JSON.stringify(data.viewer_peers || [])}`,
         `Capture/producers: ${data.producers} ${JSON.stringify(data.producer_peers || [])}`,
+        `Audio controllers: ${data.controllers ?? 0} ${JSON.stringify(data.controller_peers || [])}`,
         `FPS: ${data.fps ?? "n/a"}`,
         `Last frame age: ${data.last_frame_age_sec ?? "n/a"}s`,
         `Frames routed: ${data.frames_routed}`,
@@ -1288,7 +1408,12 @@
             if (data[key] !== undefined) state[key] = data[key];
           }
           renderControls();
+          updateAudioVisualizer(data);
           setStatus("Connected.", "ok");
+        }
+        if (data.type === "calibration" && data.values?.audio_level !== undefined) {
+          Object.assign(state, data.values);
+          updateAudioVisualizer(data.values);
         }
         if (data.type === "sample_result") {
           state.color_matrix = data.color_matrix || state.color_matrix;
@@ -1362,6 +1487,7 @@
 
     activateTab(location.hash.slice(1) || "calibration", false);
     renderControls();
+    updateAudioVisualizer();
     connect();
   </script>
 </body>

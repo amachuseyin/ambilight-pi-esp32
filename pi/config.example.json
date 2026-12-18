@@ -28,7 +28,7 @@
   "output_transport": "websocket",
   "udp_host": "192.168.1.60",
   "udp_port": 8766,
-  "color_order": "bgr",
+  "color_order": "rgb",
   "brightness": 1.00,
   "red_gain": 1.00,
   "green_gain": 0.92,
