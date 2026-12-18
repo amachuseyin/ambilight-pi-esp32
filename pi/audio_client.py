@@ -63,7 +63,7 @@ async def run_session(args):
         await websocket.send(json.dumps({"role": "controller"}))
         await websocket.send(json.dumps({
             "type": "calibration",
-            "values": {"led_mode": "party", "party_effect": "audio"},
+            "values": {"led_mode": "party", "party_effect": "audio_dj"},
         }))
         print("Microphone mode active. Press Ctrl+C to stop.")
         with sd.InputStream(

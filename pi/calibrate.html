@@ -231,6 +231,10 @@
       border-radius: 10px;
       background: #090a0d;
     }
+    .palette-buttons button.selected, .visualizer-buttons button.selected {
+      background: #7c3aed;
+      outline: 2px solid #c4b5fd;
+    }
     #audioStats {
       margin-top: 7px;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -418,6 +422,7 @@
         <label for="party_effect">Style</label>
         <select id="party_effect">
           <optgroup label="Microphone reactive">
+            <option value="audio_dj">Audio DJ mix</option>
             <option value="audio">Audio pulse</option>
             <option value="audio_ripple">Audio ripple</option>
             <option value="audio_plasma">Audio plasma</option>
@@ -432,6 +437,9 @@
           <option value="plasma">Plasma</option>
           <option value="nebula">Nebula</option>
           <option value="lava">Lava flow</option>
+          <option value="fireplace">Fireplace</option>
+          <option value="embers">Ember drift</option>
+          <option value="candle">Candle glow</option>
           <option value="rainbow">Rainbow flow</option>
           </optgroup>
         </select>
@@ -457,10 +465,28 @@
         <input id="party_color_2" type="color" value="#00d9ff">
         <span></span>
       </div>
-      <p class="hint">BPM effects are generated locally and stay on beat without a microphone. Set BPM to match the track or DJ tempo. Strobe flashes once per beat.</p>
+      <h2>Color palettes</h2>
+      <div class="buttons palette-buttons" id="paletteButtons">
+        <button data-palette="neon">Neon club</button>
+        <button data-palette="synthwave">Synthwave</button>
+        <button data-palette="fire">Firelight</button>
+        <button data-palette="ocean">Deep ocean</button>
+        <button data-palette="aurora">Aurora</button>
+        <button data-palette="candy">Candy pop</button>
+        <button data-palette="sunset">Sunset</button>
+        <button data-palette="ice">Arctic ice</button>
+      </div>
+      <p class="hint">Audio DJ Mix changes palette and movement every eight detected beats while keeping an ambient animation between beats. BPM effects run locally without a microphone. Strobe flashes once per beat.</p>
       <h2>Laptop microphone</h2>
       <div class="buttons">
         <button id="toggleMicrophone">Start microphone mode</button>
+        <button id="stopMicrophone" class="secondary" disabled>Stop microphone</button>
+      </div>
+      <div class="buttons visualizer-buttons" id="visualizerButtons">
+        <button data-visualizer="spectrum">Spectrum</button>
+        <button data-visualizer="wave">Waveform</button>
+        <button data-visualizer="scope">Scope</button>
+        <button data-visualizer="waterfall">Waterfall</button>
       </div>
       <div class="meter" aria-label="Microphone level"><span id="microphoneMeter"></span></div>
       <canvas id="audioVisualizer" width="900" height="220" aria-label="Live microphone waveform and frequency levels"></canvas>
@@ -503,8 +529,8 @@
       </div>
       <div class="control">
         <label for="brightness">Brightness</label>
-        <input id="brightness" type="range" min="0" max="1" step="0.01">
-        <input data-for="brightness" type="number" min="0" max="1" step="0.01">
+        <input id="brightness" type="range" min="0" max="1.5" step="0.01">
+        <input data-for="brightness" type="number" min="0" max="1.5" step="0.01">
       </div>
       <div class="control">
         <label for="led_offset">LED offset</label>
@@ -634,7 +660,7 @@
       blue_gain: 0.78,
       saturation: 1.12,
       black_level: 35,
-      brightness: 1.0,
+      brightness: 1.25,
       led_offset: 0,
       color_order: "rgb",
       color_matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1],
@@ -676,7 +702,7 @@
       blue_gain: 0.85,
       saturation: 1.0,
       black_level: 35,
-      brightness: 1.0,
+      brightness: 1.25,
       led_offset: 0,
       color_order: "rgb",
       color_matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1],
@@ -721,6 +747,18 @@
     const microphoneEnergy = [];
     const microphoneBeatTimes = [];
     const audioHistory = Array(96).fill(0);
+    const audioSpectrumHistory = [];
+    let visualizerStyle = "spectrum";
+    const palettes = {
+      neon: ["#ff006e", "#00d9ff"],
+      synthwave: ["#ff3cac", "#784ba0"],
+      fire: ["#ff5a00", "#ffd166"],
+      ocean: ["#0077b6", "#00f5d4"],
+      aurora: ["#39ffb6", "#8b5cf6"],
+      candy: ["#ff4d8d", "#7c4dff"],
+      sunset: ["#ff6b35", "#ffd166"],
+      ice: ["#69d2ff", "#e0fbfc"]
+    };
 
     function setStatus(text, cls = "") {
       statusEl.textContent = text;
@@ -829,7 +867,7 @@
         type: "calibration",
         values: {
           led_mode: "party",
-          party_effect: state.party_effect.startsWith("audio") ? state.party_effect : "audio",
+          party_effect: state.party_effect.startsWith("audio") ? state.party_effect : "audio_dj",
           audio_level: state.audio_level,
           audio_bass: state.audio_bass,
           audio_mid: state.audio_mid,
@@ -864,14 +902,44 @@
       gradient.addColorStop(0.5, "#8b5cf6");
       gradient.addColorStop(1, "#ec4899");
       ctx.strokeStyle = gradient;
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      audioHistory.forEach((sample, index) => {
-        const x = index * w / (audioHistory.length - 1);
-        const y = h * 0.58 - sample * h * 0.46;
-        if (index === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-      });
-      ctx.stroke();
+      ctx.fillStyle = gradient;
+      ctx.lineWidth = 3;
+      if (visualizerStyle === "wave" || visualizerStyle === "scope") {
+        ctx.beginPath();
+        audioHistory.forEach((sample, index) => {
+          const x = index * w / (audioHistory.length - 1);
+          const amplitude = visualizerStyle === "scope" ? 0.44 : 0.38;
+          const y = h * 0.42 - sample * h * amplitude;
+          if (index === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
+      } else if (visualizerStyle === "waterfall") {
+        audioSpectrumHistory.push([bass, mid, high]);
+        if (audioSpectrumHistory.length > 24) audioSpectrumHistory.shift();
+        audioSpectrumHistory.forEach((row, rowIndex) => {
+          row.forEach((value, column) => {
+            const x = 18 + column * 110;
+            const y = 16 + rowIndex * 5;
+            ctx.globalAlpha = Math.max(0.12, value * 0.9);
+            ctx.fillStyle = ["#06b6d4", "#8b5cf6", "#ec4899"][column];
+            ctx.fillRect(x, y, 88, 4);
+          });
+        });
+        ctx.globalAlpha = 1;
+      } else {
+        const bars = 48;
+        for (let index = 0; index < bars; index++) {
+          const x = 12 + index * (w - 24) / bars;
+          const envelope = index < 16 ? bass : index < 32 ? mid : high;
+          const harmonic = 0.28 + 0.72 * Math.abs(Math.sin(index * 1.73 + elapsedVisualizerPhase()));
+          const barH = Math.max(3, envelope * harmonic * h * 0.72);
+          const hue = (index / bars * 250 + (beat > 0.5 ? 60 : 0)) % 360;
+          ctx.fillStyle = `hsl(${hue} 95% 60%)`;
+          ctx.fillRect(x, h - 18 - barH, Math.max(3, (w - 24) / bars - 3), barH);
+          ctx.fillStyle = "rgba(255,255,255,.32)";
+          ctx.fillRect(x, h - 22 - barH, Math.max(3, (w - 24) / bars - 3), 3);
+        }
+      }
       const bands = [["BASS", bass, "#06b6d4"], ["MID", mid, "#8b5cf6"], ["HIGH", high, "#ec4899"]];
       bands.forEach(([label, value, color], index) => {
         const x = 25 + index * 125;
@@ -900,6 +968,8 @@
       state.audio_bpm = 0;
       updateAudioVisualizer();
       document.getElementById("toggleMicrophone").textContent = "Start microphone mode";
+      document.getElementById("toggleMicrophone").disabled = false;
+      document.getElementById("stopMicrophone").disabled = true;
       document.getElementById("microphoneStatus").textContent = "Microphone is off.";
       sendAudioLevels();
     }
@@ -925,9 +995,11 @@
         const waveform = new Uint8Array(analyser.fftSize);
         let previousPeak = 0;
         state.led_mode = "party";
-        state.party_effect = "audio";
+        state.party_effect = "audio_dj";
         renderControls();
         document.getElementById("toggleMicrophone").textContent = "Stop microphone";
+        document.getElementById("toggleMicrophone").disabled = true;
+        document.getElementById("stopMicrophone").disabled = false;
         status.textContent = "Listening for music… only analyzed levels are sent; audio is never uploaded.";
 
         const analyze = () => {
@@ -988,7 +1060,7 @@
           state.audio_onset = onset;
           state.audio_beat = beat ? 1 : 0;
           updateAudioVisualizer();
-          sendAudioLevels();
+          if (microphoneFrameCount++ % 3 === 0 || beat) sendAudioLevels();
           microphoneFrame = requestAnimationFrame(analyze);
         };
         analyze();
@@ -997,6 +1069,9 @@
         status.textContent = `Microphone could not start: ${error.message}. Allow microphone access, or use pi/audio_client.py on the laptop.`;
       }
     }
+
+    let microphoneFrameCount = 0;
+    function elapsedVisualizerPhase() { return performance.now() / 700; }
 
     const targetColors = {
       red: [255, 0, 0],
@@ -1187,6 +1262,27 @@
       if (microphoneStream) stopMicrophone();
       else startMicrophone();
     });
+    document.getElementById("stopMicrophone").addEventListener("click", stopMicrophone);
+    for (const button of document.querySelectorAll("[data-palette]")) {
+      button.addEventListener("click", () => {
+        const pair = palettes[button.dataset.palette];
+        if (!pair) return;
+        state.party_color_1 = pair[0];
+        state.party_color_2 = pair[1];
+        state.led_mode = "party";
+        if (microphoneStream) state.party_effect = "audio_dj";
+        renderControls();
+        for (const choice of document.querySelectorAll("[data-palette]")) choice.classList.toggle("selected", choice === button);
+        sendCalibration();
+      });
+    }
+    for (const button of document.querySelectorAll("[data-visualizer]")) {
+      button.addEventListener("click", () => {
+        visualizerStyle = button.dataset.visualizer;
+        for (const choice of document.querySelectorAll("[data-visualizer]")) choice.classList.toggle("selected", choice === button);
+        updateAudioVisualizer();
+      });
+    }
 
     document.getElementById("color_order").addEventListener("change", (event) => {
       state.color_order = event.target.value;

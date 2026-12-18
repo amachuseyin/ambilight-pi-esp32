@@ -16,11 +16,11 @@ Important fields:
 - `preview_fps`, `performance_fps`: frame-rate targets with camera preview on/off.
 - `rotate`: corrected-screen rotation in degrees.
 - `led_mode`: `camera`, `solid`, `rainbow`, `party`, or `off`.
-- `party_effect`: microphone-reactive `audio`, `audio_ripple`, `audio_plasma`, `audio_bands`, or `audio_sparkle`; generated `house`, `color_beat`, `chase`, `strobe`, `plasma`, `nebula`, `lava`, or `rainbow`.
+- `party_effect`: microphone-reactive `audio_dj`, `audio`, `audio_ripple`, `audio_plasma`, `audio_bands`, or `audio_sparkle`; generated `house`, `color_beat`, `chase`, `strobe`, `plasma`, `nebula`, `lava`, `fireplace`, `embers`, `candle`, or `rainbow`.
 - `party_bpm`, `party_speed`, `party_intensity`: generated-effect timing and strength.
 - `party_color_1`, `party_color_2`: custom effect colors in `#rrggbb` format.
 - `color_order`: channel order sent to the ESP32.
-- `brightness`: final LED intensity multiplier from 0 to 1.
+- `brightness`: final LED intensity multiplier from 0 to 1.5; values above 1 boost output and may increase power draw.
 - `red_gain`, `green_gain`, `blue_gain`: color tuning.
 - `black_level`: dark cutoff to keep LEDs off for near-black content.
 - `led_order`: physical perimeter order.

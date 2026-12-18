@@ -224,7 +224,7 @@ The dashboard has a `Brightness` slider under live color controls. It scales the
 final LED output from `0.0` to `1.0` without changing color calibration:
 
 ```json
-"brightness": 1.0
+"brightness": 1.25
 ```
 
 Use this for night viewing or to reduce power draw. It can be changed live and
@@ -238,14 +238,18 @@ The Modes tab provides:
 - Solid custom color.
 - Rainbow flow.
 - BPM-driven House Pulse, Color Beat, Beat Chase, Beat Strobe, and Plasma.
-- Live microphone modes: Pulse, Ripple, Plasma, Frequency Bands, and Sparkle.
-- Generative Nebula and Lava Flow modes.
+- Live microphone modes: DJ Mix, Pulse, Ripple, Plasma, Frequency Bands, and Sparkle.
+- Generative Nebula, Lava Flow, Fireplace, Ember Drift, and Candle Glow modes.
 - LEDs off.
 
 The BPM modes do not require a microphone. Set their BPM to match a track. The
 microphone modes react to volume, bass/mid/high energy, transient onsets,
 detected beats, and automatically estimated BPM. The dashboard shows a live
 wave/level graph and frequency meters.
+
+Audio DJ Mix is the recommended microphone mode. It maintains a moving ambient
+base between beats, adds kick/onset accents, and changes its palette and visual
+pattern every eight detected beats.
 
 ### Laptop microphone
 
