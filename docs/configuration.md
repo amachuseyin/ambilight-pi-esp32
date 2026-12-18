@@ -13,6 +13,12 @@ Important fields:
 - `corners`: calibrated TV corner points in camera image coordinates.
 - `persp_width`, `persp_height`: corrected internal sampling size.
 - `send_frame`: set `false` for normal low-latency operation.
+- `preview_fps`, `performance_fps`: frame-rate targets with camera preview on/off.
+- `rotate`: corrected-screen rotation in degrees.
+- `led_mode`: `camera`, `solid`, `rainbow`, `party`, or `off`.
+- `party_effect`: `audio`, `house`, `color_beat`, `chase`, `strobe`, `plasma`, or `rainbow`.
+- `party_bpm`, `party_speed`, `party_intensity`: generated-effect timing and strength.
+- `party_color_1`, `party_color_2`: custom effect colors in `#rrggbb` format.
 - `color_order`: channel order sent to the ESP32.
 - `brightness`: final LED intensity multiplier from 0 to 1.
 - `red_gain`, `green_gain`, `blue_gain`: color tuning.
@@ -21,6 +27,7 @@ Important fields:
 - `led_offset`: rotates the final LED list to match the physical start point.
 - `sample_depth`: how deep each edge sample reaches into the corrected image.
 - `sample_inset`: moves edge samples inward.
+- `top_sample_inset`, `right_sample_inset`, `bottom_sample_inset`, `left_sample_inset`: independent edge sampling positions.
 - `blackbar_detect`: crops letterbox bars before sampling.
 - `blackbar_threshold`: brightness threshold for active picture detection.
 - `blackbar_margin`: padding around detected active picture.

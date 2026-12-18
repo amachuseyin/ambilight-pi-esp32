@@ -15,12 +15,38 @@
       margin: 0;
       padding: 20px;
     }
+    .tabs {
+      display: flex;
+      gap: 8px;
+      max-width: 960px;
+      margin: 0 auto 14px;
+      padding: 6px;
+      border: 1px solid #30333d;
+      border-radius: 12px;
+      background: rgba(24, 26, 32, 0.96);
+      position: sticky;
+      top: 8px;
+      z-index: 5;
+      overflow-x: auto;
+    }
+    .tabs button {
+      flex: 1 0 auto;
+      min-height: 44px;
+      background: #272a33;
+    }
+    .tabs button.active {
+      background: #2563eb;
+    }
     main {
-      display: grid;
-      grid-template-columns: minmax(360px, 1.2fr) minmax(340px, 0.8fr);
-      gap: 20px;
-      max-width: 1280px;
+      display: block;
+      max-width: 960px;
       margin: 0 auto;
+    }
+    .tab-panel {
+      display: none;
+    }
+    .tab-panel.active {
+      display: block;
     }
     section {
       background: #181a20;
@@ -75,6 +101,49 @@
       pointer-events: none;
       box-sizing: border-box;
     }
+    .edgeGuide {
+      position: absolute;
+      display: none;
+      pointer-events: none;
+      box-shadow: 0 0 0 1px rgba(2, 6, 23, 0.75);
+    }
+    .edgeGuide.horizontal {
+      height: 0;
+      border-top: 2px solid #38bdf8;
+    }
+    .edgeGuide.vertical {
+      width: 0;
+      border-left: 2px solid #38bdf8;
+    }
+    .edgeGuide::after {
+      position: absolute;
+      padding: 2px 6px;
+      border-radius: 6px;
+      background: rgba(2, 6, 23, 0.72);
+      color: #e0f2fe;
+      font-size: 11px;
+      white-space: nowrap;
+    }
+    #topGuide::after {
+      content: "top";
+      left: 6px;
+      top: 4px;
+    }
+    #rightGuide::after {
+      content: "right";
+      right: 4px;
+      top: 6px;
+    }
+    #bottomGuide::after {
+      content: "bottom";
+      right: 6px;
+      bottom: 4px;
+    }
+    #leftGuide::after {
+      content: "left";
+      left: 4px;
+      bottom: 6px;
+    }
     .control {
       display: grid;
       grid-template-columns: 110px 1fr 70px;
@@ -116,6 +185,18 @@
     button.secondary {
       background: #374151;
     }
+    button.active {
+      background: #059669;
+      box-shadow: 0 0 0 2px rgba(52, 211, 153, 0.35);
+    }
+    input[type="color"] {
+      width: 100%;
+      min-height: 38px;
+      padding: 3px;
+      background: #0d0f13;
+      border: 1px solid #3b3f4a;
+      border-radius: 8px;
+    }
     .buttons {
       display: flex;
       gap: 10px;
@@ -126,6 +207,20 @@
       color: #a1a1aa;
       font-size: 13px;
       line-height: 1.45;
+    }
+    .meter {
+      height: 12px;
+      overflow: hidden;
+      border: 1px solid #3b3f4a;
+      border-radius: 999px;
+      background: #0d0f13;
+    }
+    .meter > span {
+      display: block;
+      width: 0;
+      height: 100%;
+      background: linear-gradient(90deg, #06b6d4, #8b5cf6, #ec4899);
+      transition: width 60ms linear;
     }
     .swatches {
       display: grid;
@@ -194,31 +289,166 @@
       font-weight: 700;
     }
     @media (max-width: 900px) {
-      main {
-        grid-template-columns: 1fr;
+      body {
+        padding: 10px;
+      }
+      section {
+        padding: 13px;
+        border-radius: 11px;
+      }
+      .tabs {
+        top: 4px;
+        margin-bottom: 10px;
+      }
+      .control {
+        grid-template-columns: 96px minmax(100px, 1fr) 68px;
+        gap: 7px;
+      }
+      input[type="number"], select, textarea {
+        font-size: 16px;
+      }
+      button {
+        min-height: 44px;
+      }
+      .buttons button {
+        flex: 1 1 130px;
+      }
+      .swatches, .auto-grid {
+        grid-template-columns: repeat(2, 1fr);
+      }
+      #preview {
+        max-height: 55vh;
       }
     }
   </style>
 </head>
 <body>
   <div id="testOverlay"></div>
+  <nav class="tabs" aria-label="Ambilight controls">
+    <button class="active" data-tab="calibration">Calibration</button>
+    <button data-tab="modes">Modes</button>
+    <button data-tab="tuning">Color & system</button>
+  </nav>
   <main>
-    <section>
+    <section class="tab-panel active" data-tab-panel="calibration">
       <h1>Ambilight Calibration</h1>
       <div id="status">Connecting…</div>
+      <div class="buttons">
+        <button id="startCalibration">Start camera calibration</button>
+        <button class="secondary" id="stopCalibration">Stop camera preview</button>
+      </div>
+      <p class="hint">Starting calibration selects Camera mode and turns on the live preview. Stop it afterward for the lowest latency.</p>
       <div id="previewWrap">
         <img id="preview" alt="Camera preview will appear here when capture7.py sends frames">
         <div id="selection"></div>
+        <div id="topGuide" class="edgeGuide horizontal"></div>
+        <div id="rightGuide" class="edgeGuide vertical"></div>
+        <div id="bottomGuide" class="edgeGuide horizontal"></div>
+        <div id="leftGuide" class="edgeGuide vertical"></div>
+      </div>
+      <div class="control">
+        <label for="rotate">Rotation</label>
+        <input id="rotate" type="range" min="-15" max="15" step="0.1">
+        <input data-for="rotate" type="number" min="-15" max="15" step="0.1">
+      </div>
+      <p class="hint">Adjust until the TV edges are level. Rotation is applied live to the corrected screen image.</p>
+      <div class="control">
+        <label for="top_sample_inset">Top line</label>
+        <input id="top_sample_inset" type="range" min="0" max="0.25" step="0.005">
+        <input data-for="top_sample_inset" type="number" min="0" max="0.25" step="0.005">
+      </div>
+      <div class="control">
+        <label for="right_sample_inset">Right line</label>
+        <input id="right_sample_inset" type="range" min="0" max="0.25" step="0.005">
+        <input data-for="right_sample_inset" type="number" min="0" max="0.25" step="0.005">
+      </div>
+      <div class="control">
+        <label for="bottom_sample_inset">Bottom line</label>
+        <input id="bottom_sample_inset" type="range" min="0" max="0.25" step="0.005">
+        <input data-for="bottom_sample_inset" type="number" min="0" max="0.25" step="0.005">
+      </div>
+      <div class="control">
+        <label for="left_sample_inset">Left line</label>
+        <input id="left_sample_inset" type="range" min="0" max="0.25" step="0.005">
+        <input data-for="left_sample_inset" type="number" min="0" max="0.25" step="0.005">
       </div>
       <p class="hint">
-        For footage, run capture without <code>--no-frame</code>. Use <code>--preview</code> if you want zone boxes drawn on the footage.
+        Move each line inward if black bars or the TV bezel are being sampled.
       </p>
       <h2>Screen test colors</h2>
       <p class="hint">Click a swatch to fill this browser window with a test color. Press Esc or click again to exit.</p>
       <div class="swatches" id="swatches"></div>
     </section>
 
-    <section>
+    <section class="tab-panel" data-tab-panel="modes">
+      <h2>LED mode</h2>
+      <div class="buttons" id="modeButtons">
+        <button data-mode="camera">Camera</button>
+        <button class="secondary" data-mode="solid">Solid</button>
+        <button class="secondary" data-mode="rainbow">Rainbow</button>
+        <button class="secondary" data-mode="party">Party</button>
+        <button class="secondary" data-mode="off">Off</button>
+      </div>
+      <div class="control">
+        <label for="solid_color">Solid color</label>
+        <input id="solid_color" type="color" value="#ff6600">
+        <span></span>
+      </div>
+      <div class="control">
+        <label for="party_speed">Effect speed</label>
+        <input id="party_speed" type="range" min="0.1" max="10" step="0.1">
+        <input data-for="party_speed" type="number" min="0.1" max="10" step="0.1">
+      </div>
+      <h2>Party effect</h2>
+      <div class="control">
+        <label for="party_effect">Style</label>
+        <select id="party_effect">
+          <option value="audio">Live microphone</option>
+          <option value="house">House pulse</option>
+          <option value="color_beat">Color beat</option>
+          <option value="chase">Beat chase</option>
+          <option value="strobe">Beat strobe</option>
+          <option value="plasma">Plasma</option>
+          <option value="rainbow">Rainbow flow</option>
+        </select>
+        <span></span>
+      </div>
+      <div class="control">
+        <label for="party_bpm">BPM</label>
+        <input id="party_bpm" type="range" min="40" max="240" step="1">
+        <input data-for="party_bpm" type="number" min="40" max="240" step="1">
+      </div>
+      <div class="control">
+        <label for="party_intensity">Intensity</label>
+        <input id="party_intensity" type="range" min="0.05" max="1" step="0.01">
+        <input data-for="party_intensity" type="number" min="0.05" max="1" step="0.01">
+      </div>
+      <div class="control">
+        <label for="party_color_1">Beat color</label>
+        <input id="party_color_1" type="color" value="#ff006e">
+        <span></span>
+      </div>
+      <div class="control">
+        <label for="party_color_2">Accent</label>
+        <input id="party_color_2" type="color" value="#00d9ff">
+        <span></span>
+      </div>
+      <p class="hint">BPM effects are generated locally and stay on beat without a microphone. Set BPM to match the track or DJ tempo. Strobe flashes once per beat.</p>
+      <h2>Laptop microphone</h2>
+      <div class="buttons">
+        <button id="toggleMicrophone">Start microphone mode</button>
+      </div>
+      <div class="meter" aria-label="Microphone level"><span id="microphoneMeter"></span></div>
+      <p class="hint" id="microphoneStatus">Microphone is off. Audio stays in this browser; only level, bass, and beat values are sent to the Pi.</p>
+      <div class="buttons">
+        <button id="togglePreview">Turn preview off — low latency</button>
+      </div>
+      <p class="hint" id="previewModeStatus">Preview on: JPEG calibration view enabled.</p>
+
+    </section>
+
+    <section class="tab-panel" data-tab-panel="tuning">
+
       <h2>Live color controls</h2>
       <div class="control">
         <label for="red_gain">Red gain</label>
@@ -354,6 +584,21 @@
 
   <script>
     const defaults = {
+      rotate: 0,
+      led_mode: "camera",
+      solid_color: "#ff6600",
+      party_speed: 1.0,
+      party_effect: "house",
+      party_bpm: 124,
+      party_intensity: 0.85,
+      party_color_1: "#ff006e",
+      party_color_2: "#00d9ff",
+      audio_level: 0,
+      audio_bass: 0,
+      audio_beat: 0,
+      send_frame: true,
+      preview_fps: 20,
+      performance_fps: 50,
       red_gain: 0.94,
       green_gain: 1.10,
       blue_gain: 0.78,
@@ -367,12 +612,31 @@
       blackbar_detect: false,
       blackbar_threshold: 22,
       blackbar_margin: 0.02,
+      top_sample_inset: 0.0,
+      right_sample_inset: 0.0,
+      bottom_sample_inset: 0.0,
+      left_sample_inset: 0.0,
       smoothing_enabled: true,
       smoothing_attack: 0.75,
       smoothing_decay: 0.28,
       smoothing_threshold: 18
     };
     const knownGoodDefaults = {
+      rotate: 0,
+      led_mode: "camera",
+      solid_color: "#ff6600",
+      party_speed: 1.0,
+      party_effect: "house",
+      party_bpm: 124,
+      party_intensity: 0.85,
+      party_color_1: "#ff006e",
+      party_color_2: "#00d9ff",
+      audio_level: 0,
+      audio_bass: 0,
+      audio_beat: 0,
+      send_frame: true,
+      preview_fps: 20,
+      performance_fps: 50,
       red_gain: 1.0,
       green_gain: 0.92,
       blue_gain: 0.85,
@@ -385,17 +649,28 @@
       blackbar_detect: true,
       blackbar_threshold: 22,
       blackbar_margin: 0.02,
+      top_sample_inset: 0.0,
+      right_sample_inset: 0.0,
+      bottom_sample_inset: 0.0,
+      left_sample_inset: 0.0,
       smoothing_enabled: true,
       smoothing_attack: 0.75,
       smoothing_decay: 0.28,
       smoothing_threshold: 18
     };
     const state = { ...defaults };
-    const numericFields = ["red_gain", "green_gain", "blue_gain", "saturation", "black_level", "brightness", "led_offset", "blackbar_threshold", "blackbar_margin", "smoothing_attack", "smoothing_decay", "smoothing_threshold"];
+    const edgeFields = ["top_sample_inset", "right_sample_inset", "bottom_sample_inset", "left_sample_inset"];
+    const numericFields = ["rotate", "party_speed", "party_bpm", "party_intensity", "red_gain", "green_gain", "blue_gain", "saturation", "black_level", "brightness", "led_offset", ...edgeFields, "blackbar_threshold", "blackbar_margin", "smoothing_attack", "smoothing_decay", "smoothing_threshold"];
     const statusEl = document.getElementById("status");
     const previewEl = document.getElementById("preview");
     const previewWrapEl = document.getElementById("previewWrap");
     const selectionEl = document.getElementById("selection");
+    const edgeGuideEls = {
+      top: document.getElementById("topGuide"),
+      right: document.getElementById("rightGuide"),
+      bottom: document.getElementById("bottomGuide"),
+      left: document.getElementById("leftGuide")
+    };
     const patchTargetEl = document.getElementById("patchTarget");
     const patchStatusEl = document.getElementById("patchStatus");
     const argsEl = document.getElementById("args");
@@ -405,6 +680,11 @@
     let sendTimer;
     let firstCorner = null;
     let selection = null;
+    let microphoneStream = null;
+    let microphoneContext = null;
+    let microphoneFrame = null;
+    let microphoneLastBeat = 0;
+    const microphoneEnergy = [];
 
     function setStatus(text, cls = "") {
       statusEl.textContent = text;
@@ -415,12 +695,24 @@
       if (field === "black_level" || field === "led_offset") return String(Math.round(Number(value)));
       if (field === "blackbar_threshold") return String(Math.round(Number(value)));
       if (field === "smoothing_threshold") return String(Math.round(Number(value)));
+      if (field === "party_bpm") return String(Math.round(Number(value)));
+      if (edgeFields.includes(field) || field === "blackbar_margin") return Number(value).toFixed(3);
+      if (field === "rotate" || field === "party_speed") return Number(value).toFixed(1);
       return Number(value).toFixed(2);
     }
 
     function cliArgs() {
       return [
         `--color-order ${state.color_order}`,
+        `--rotate ${Number(state.rotate).toFixed(1)}`,
+        `--led-mode ${state.led_mode}`,
+        `--solid-color ${state.solid_color}`,
+        `--party-speed ${Number(state.party_speed).toFixed(1)}`,
+        `--party-effect ${state.party_effect}`,
+        `--party-bpm ${Math.round(Number(state.party_bpm))}`,
+        `--party-intensity ${Number(state.party_intensity).toFixed(2)}`,
+        `--party-color-1 ${state.party_color_1}`,
+        `--party-color-2 ${state.party_color_2}`,
         `--red-gain ${Number(state.red_gain).toFixed(3)}`,
         `--green-gain ${Number(state.green_gain).toFixed(3)}`,
         `--blue-gain ${Number(state.blue_gain).toFixed(3)}`,
@@ -429,6 +721,10 @@
         `--color-matrix "${state.color_matrix.map(v => Number(v).toFixed(6)).join(" ")}"`,
         `--black-level ${Number(state.black_level).toFixed(1)}`,
         `--led-offset ${Math.round(Number(state.led_offset))}`,
+        `--top-sample-inset ${Number(state.top_sample_inset || 0).toFixed(3)}`,
+        `--right-sample-inset ${Number(state.right_sample_inset || 0).toFixed(3)}`,
+        `--bottom-sample-inset ${Number(state.bottom_sample_inset || 0).toFixed(3)}`,
+        `--left-sample-inset ${Number(state.left_sample_inset || 0).toFixed(3)}`,
         state.blackbar_detect ? `--blackbar-detect --blackbar-threshold ${Number(state.blackbar_threshold).toFixed(1)}` : ""
       ].join(" ");
     }
@@ -456,10 +752,31 @@
         number.value = formatNumber(state[field], field);
       }
       document.getElementById("color_order").value = state.color_order;
+      document.getElementById("solid_color").value = state.solid_color;
+      document.getElementById("party_effect").value = state.party_effect;
+      document.getElementById("party_color_1").value = state.party_color_1;
+      document.getElementById("party_color_2").value = state.party_color_2;
       document.getElementById("blackbar_detect").checked = Boolean(state.blackbar_detect);
       document.getElementById("smoothing_enabled").checked = Boolean(state.smoothing_enabled);
+      for (const button of document.querySelectorAll("[data-mode]")) {
+        const active = button.dataset.mode === state.led_mode;
+        button.classList.toggle("active", active);
+        button.classList.toggle("secondary", !active);
+      }
+      const previewButton = document.getElementById("togglePreview");
+      const previewStatus = document.getElementById("previewModeStatus");
+      previewButton.textContent = state.send_frame
+        ? "Turn preview off — low latency"
+        : "Turn preview on — calibration";
+      previewStatus.textContent = state.send_frame
+        ? `Preview on: ${state.preview_fps} FPS target with calibration JPEGs.`
+        : `Preview off: compact LED frames with ${state.performance_fps} FPS target.`;
+      previewEl.style.display = state.send_frame ? "block" : "none";
+      document.getElementById("startCalibration").disabled = Boolean(state.send_frame && state.led_mode === "camera");
+      document.getElementById("stopCalibration").disabled = !state.send_frame;
       argsEl.value = cliArgs();
       renderAutoStatus();
+      updateEdgeGuides();
     }
 
     function sendCalibration() {
@@ -468,6 +785,98 @@
       sendTimer = setTimeout(() => {
         ws.send(JSON.stringify({ type: "calibration", values: state }));
       }, 60);
+    }
+
+    function sendAudioLevels() {
+      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      ws.send(JSON.stringify({
+        type: "calibration",
+        values: {
+          led_mode: "party",
+          party_effect: "audio",
+          audio_level: state.audio_level,
+          audio_bass: state.audio_bass,
+          audio_beat: state.audio_beat
+        }
+      }));
+    }
+
+    function stopMicrophone() {
+      if (microphoneFrame) cancelAnimationFrame(microphoneFrame);
+      microphoneFrame = null;
+      if (microphoneStream) microphoneStream.getTracks().forEach(track => track.stop());
+      microphoneStream = null;
+      if (microphoneContext) microphoneContext.close();
+      microphoneContext = null;
+      state.audio_level = 0;
+      state.audio_bass = 0;
+      state.audio_beat = 0;
+      document.getElementById("microphoneMeter").style.width = "0%";
+      document.getElementById("toggleMicrophone").textContent = "Start microphone mode";
+      document.getElementById("microphoneStatus").textContent = "Microphone is off.";
+      sendAudioLevels();
+    }
+
+    async function startMicrophone() {
+      const status = document.getElementById("microphoneStatus");
+      if (!navigator.mediaDevices?.getUserMedia) {
+        status.textContent = "This browser blocks microphone access on plain HTTP. Run pi/audio_client.py on the laptop, or open the dashboard through localhost/HTTPS.";
+        return;
+      }
+      try {
+        microphoneStream = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+        });
+        microphoneContext = new AudioContext();
+        const source = microphoneContext.createMediaStreamSource(microphoneStream);
+        const analyser = microphoneContext.createAnalyser();
+        analyser.fftSize = 1024;
+        analyser.smoothingTimeConstant = 0.55;
+        source.connect(analyser);
+        const spectrum = new Uint8Array(analyser.frequencyBinCount);
+        const waveform = new Uint8Array(analyser.fftSize);
+        state.led_mode = "party";
+        state.party_effect = "audio";
+        renderControls();
+        document.getElementById("toggleMicrophone").textContent = "Stop microphone";
+        status.textContent = "Listening for music… only analyzed levels are sent; audio is never uploaded.";
+
+        const analyze = () => {
+          analyser.getByteFrequencyData(spectrum);
+          analyser.getByteTimeDomainData(waveform);
+          let squareSum = 0;
+          for (const sample of waveform) {
+            const centered = (sample - 128) / 128;
+            squareSum += centered * centered;
+          }
+          const rms = Math.sqrt(squareSum / waveform.length);
+          const binHz = microphoneContext.sampleRate / analyser.fftSize;
+          const bassStart = Math.max(1, Math.floor(40 / binHz));
+          const bassEnd = Math.min(spectrum.length, Math.ceil(180 / binHz));
+          let bassSum = 0;
+          for (let i = bassStart; i < bassEnd; i++) bassSum += spectrum[i];
+          const bassRaw = bassSum / Math.max(1, bassEnd - bassStart) / 255;
+          const level = Math.min(1, rms * 4.5);
+          const bass = Math.min(1, bassRaw * 2.4);
+          const energy = bass * 0.75 + level * 0.25;
+          microphoneEnergy.push(energy);
+          if (microphoneEnergy.length > 45) microphoneEnergy.shift();
+          const average = microphoneEnergy.reduce((a, b) => a + b, 0) / microphoneEnergy.length;
+          const now = performance.now();
+          const beat = energy > Math.max(0.12, average * 1.38) && now - microphoneLastBeat > 240;
+          if (beat) microphoneLastBeat = now;
+          state.audio_level = level;
+          state.audio_bass = bass;
+          state.audio_beat = beat ? 1 : 0;
+          document.getElementById("microphoneMeter").style.width = `${Math.round(Math.max(level, bass) * 100)}%`;
+          sendAudioLevels();
+          microphoneFrame = requestAnimationFrame(analyze);
+        };
+        analyze();
+      } catch (error) {
+        stopMicrophone();
+        status.textContent = `Microphone could not start: ${error.message}. Allow microphone access, or use pi/audio_client.py on the laptop.`;
+      }
     }
 
     const targetColors = {
@@ -513,6 +922,38 @@
       };
     }
 
+    function updateEdgeGuides() {
+      if (!previewEl.src) {
+        Object.values(edgeGuideEls).forEach(el => { el.style.display = "none"; });
+        return;
+      }
+      const r = previewImageRect();
+      const top = Math.max(0, Math.min(0.25, Number(state.top_sample_inset || 0)));
+      const right = Math.max(0, Math.min(0.25, Number(state.right_sample_inset || 0)));
+      const bottom = Math.max(0, Math.min(0.25, Number(state.bottom_sample_inset || 0)));
+      const left = Math.max(0, Math.min(0.25, Number(state.left_sample_inset || 0)));
+
+      edgeGuideEls.top.style.display = "block";
+      edgeGuideEls.top.style.left = `${r.left}px`;
+      edgeGuideEls.top.style.top = `${r.top + r.height * top}px`;
+      edgeGuideEls.top.style.width = `${r.width}px`;
+
+      edgeGuideEls.right.style.display = "block";
+      edgeGuideEls.right.style.left = `${r.left + r.width * (1 - right)}px`;
+      edgeGuideEls.right.style.top = `${r.top}px`;
+      edgeGuideEls.right.style.height = `${r.height}px`;
+
+      edgeGuideEls.bottom.style.display = "block";
+      edgeGuideEls.bottom.style.left = `${r.left}px`;
+      edgeGuideEls.bottom.style.top = `${r.top + r.height * (1 - bottom)}px`;
+      edgeGuideEls.bottom.style.width = `${r.width}px`;
+
+      edgeGuideEls.left.style.display = "block";
+      edgeGuideEls.left.style.left = `${r.left + r.width * left}px`;
+      edgeGuideEls.left.style.top = `${r.top}px`;
+      edgeGuideEls.left.style.height = `${r.height}px`;
+    }
+
     function updateSelectionBox(a, b) {
       const r = previewImageRect();
       const x0 = Math.max(0, Math.min(a.x, b.x));
@@ -556,16 +997,77 @@
       const number = document.querySelector(`input[data-for="${field}"]`);
       range.addEventListener("input", () => {
         state[field] = Number(range.value);
+        if (field.startsWith("party_")) state.led_mode = "party";
         number.value = formatNumber(state[field], field);
         argsEl.value = cliArgs();
+        if (field.startsWith("party_")) renderControls();
+        updateEdgeGuides();
         sendCalibration();
       });
       number.addEventListener("change", () => {
         state[field] = Number(number.value);
+        if (field.startsWith("party_")) state.led_mode = "party";
+        renderControls();
+        updateEdgeGuides();
+        sendCalibration();
+      });
+    }
+
+    for (const button of document.querySelectorAll("[data-mode]")) {
+      button.addEventListener("click", () => {
+        if (microphoneStream && button.dataset.mode !== "party") stopMicrophone();
+        state.led_mode = button.dataset.mode;
         renderControls();
         sendCalibration();
       });
     }
+    document.getElementById("solid_color").addEventListener("input", (event) => {
+      state.solid_color = event.target.value;
+      if (state.led_mode !== "solid") state.led_mode = "solid";
+      renderControls();
+      sendCalibration();
+    });
+    document.getElementById("party_effect").addEventListener("change", (event) => {
+      if (microphoneStream && event.target.value !== "audio") stopMicrophone();
+      state.party_effect = event.target.value;
+      state.led_mode = "party";
+      renderControls();
+      sendCalibration();
+    });
+    for (const field of ["party_color_1", "party_color_2"]) {
+      document.getElementById(field).addEventListener("input", (event) => {
+        state[field] = event.target.value;
+        state.led_mode = "party";
+        renderControls();
+        sendCalibration();
+      });
+    }
+    document.getElementById("togglePreview").addEventListener("click", () => {
+      state.send_frame = !state.send_frame;
+      if (!state.send_frame) {
+        previewEl.removeAttribute("src");
+        Object.values(edgeGuideEls).forEach(el => { el.style.display = "none"; });
+      }
+      renderControls();
+      sendCalibration();
+    });
+    document.getElementById("startCalibration").addEventListener("click", () => {
+      state.led_mode = "camera";
+      state.send_frame = true;
+      renderControls();
+      sendCalibration();
+    });
+    document.getElementById("stopCalibration").addEventListener("click", () => {
+      state.send_frame = false;
+      previewEl.removeAttribute("src");
+      Object.values(edgeGuideEls).forEach(el => { el.style.display = "none"; });
+      renderControls();
+      sendCalibration();
+    });
+    document.getElementById("toggleMicrophone").addEventListener("click", () => {
+      if (microphoneStream) stopMicrophone();
+      else startMicrophone();
+    });
 
     document.getElementById("color_order").addEventListener("change", (event) => {
       state.color_order = event.target.value;
@@ -584,6 +1086,18 @@
 
     function configPayload() {
       return {
+        rotate: Number(state.rotate),
+        led_mode: state.led_mode,
+        solid_color: state.solid_color,
+        party_speed: Number(state.party_speed),
+        party_effect: state.party_effect,
+        party_bpm: Number(state.party_bpm),
+        party_intensity: Number(state.party_intensity),
+        party_color_1: state.party_color_1,
+        party_color_2: state.party_color_2,
+        send_frame: Boolean(state.send_frame),
+        preview_fps: Number(state.preview_fps),
+        performance_fps: Number(state.performance_fps),
         color_order: state.color_order,
         red_gain: Number(state.red_gain),
         green_gain: Number(state.green_gain),
@@ -596,6 +1110,10 @@
         blackbar_detect: Boolean(state.blackbar_detect),
         blackbar_threshold: Number(state.blackbar_threshold),
         blackbar_margin: Number(state.blackbar_margin || 0.02),
+        top_sample_inset: Number(state.top_sample_inset || 0),
+        right_sample_inset: Number(state.right_sample_inset || 0),
+        bottom_sample_inset: Number(state.bottom_sample_inset || 0),
+        left_sample_inset: Number(state.left_sample_inset || 0),
         smoothing_enabled: Boolean(state.smoothing_enabled),
         smoothing_attack: Number(state.smoothing_attack),
         smoothing_decay: Number(state.smoothing_decay),
@@ -757,7 +1275,6 @@
       ws.addEventListener("open", () => {
         setStatus("Connected. Waiting for capture frames…", "ok");
         ws.send(JSON.stringify({ role: "viewer" }));
-        sendCalibration();
       });
       ws.addEventListener("close", () => {
         setStatus("Disconnected. Reconnecting…", "bad");
@@ -788,7 +1305,10 @@
         }
         if (data.type === "frame") {
           const image = data.image || data.frame;
-          if (image) previewEl.src = `data:image/jpeg;base64,${image}`;
+          if (image && state.send_frame) {
+            previewEl.src = `data:image/jpeg;base64,${image}`;
+            previewEl.addEventListener("load", updateEdgeGuides, { once: true });
+          }
         }
       });
     }
@@ -820,7 +1340,27 @@
         patchStatusEl.textContent = "Selection cleared.";
       }
     });
+    window.addEventListener("resize", updateEdgeGuides);
 
+    function activateTab(name, updateHash = true) {
+      const valid = Boolean(document.querySelector(`[data-tab-panel="${name}"]`));
+      const selected = valid ? name : "calibration";
+      for (const button of document.querySelectorAll("[data-tab]")) {
+        button.classList.toggle("active", button.dataset.tab === selected);
+      }
+      for (const panel of document.querySelectorAll("[data-tab-panel]")) {
+        panel.classList.toggle("active", panel.dataset.tabPanel === selected);
+      }
+      if (updateHash) history.replaceState(null, "", `#${selected}`);
+      if (selected === "calibration") requestAnimationFrame(updateEdgeGuides);
+    }
+
+    for (const button of document.querySelectorAll("[data-tab]")) {
+      button.addEventListener("click", () => activateTab(button.dataset.tab));
+    }
+    window.addEventListener("hashchange", () => activateTab(location.hash.slice(1), false));
+
+    activateTab(location.hash.slice(1) || "calibration", false);
     renderControls();
     connect();
   </script>

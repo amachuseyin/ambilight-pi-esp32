@@ -9,9 +9,11 @@ frames and drives an SK6812 RGBW or compatible NeoPixel strip.
 - `pi/capture.py` - camera capture, perspective correction, color sampling, black-bar handling.
 - `pi/server.py` - WebSocket relay and local calibration dashboard server.
 - `pi/calibrate.html` - browser calibration and tuning UI.
+- `pi/audio_client.py` - optional laptop microphone beat analyzer.
 - `pi/config.example.json` - example runtime configuration.
 - `pi/run_ambilight.sh` - starts the Pi relay and capture process.
 - `pi/install_service.sh` - installs a systemd boot service on the Pi.
+- `pi/setup_local_hostname.sh` - enables the `ambilight.local` network name.
 - `esp32/ambilight_esp32/ambilight_esp32.ino` - ESP32 LED receiver firmware.
 - `docs/esp32-ota.md` - OTA firmware update notes.
 
@@ -79,6 +81,30 @@ Open the dashboard from another device on the same network:
 http://<pi-ip>:8080/calibrate.html
 ```
 
+The dashboard is responsive and can be used from a phone. It has separate
+Calibration, Modes, and Color & system tabs.
+
+## Friendly Local Address
+
+Use mDNS to access the Pi by name instead of remembering its DHCP address:
+
+```bash
+cd /home/pi/ambilight-pi-esp32/pi
+chmod +x setup_local_hostname.sh
+./setup_local_hostname.sh
+```
+
+Then open:
+
+```text
+http://ambilight.local:8080/calibrate.html
+```
+
+`.local` is the standard zero-configuration suffix for devices on a home
+network. A private `ambilight.com` would require custom DNS on the router and
+would conflict with normal public-domain behavior, so this project uses
+`ambilight.local` instead. The IP address remains available as a fallback.
+
 ## Install Boot Startup
 
 After manual startup works, install the systemd service:
@@ -134,11 +160,13 @@ the Pi restarts or the network drops.
 
 1. Start the Pi runtime.
 2. Open `http://<pi-ip>:8080/calibrate.html`.
-3. Use the preview to place the four TV corners.
-4. Tune LED order and offset until the physical strip lines up.
-5. Tune channel order and RGB gains until colors look correct.
-6. Save to `config.json` from the dashboard.
-7. Restart the service to verify the saved config loads cleanly.
+3. Click **Start camera calibration** to enable the preview and select Camera mode.
+4. Adjust rotation and the four edge sampling lines.
+5. Tune LED order and offset until the physical strip lines up.
+6. Tune channel order and RGB gains until colors look correct.
+7. Save to `config.json` from the dashboard.
+8. Stop the camera preview for maximum normal-watching frame rate.
+9. Restart the service to verify the saved config loads cleanly.
 
 The current example uses:
 
@@ -201,6 +229,40 @@ final LED output from `0.0` to `1.0` without changing color calibration:
 
 Use this for night viewing or to reduce power draw. It can be changed live and
 saved to `config.json`.
+
+## LED Modes
+
+The Modes tab provides:
+
+- Camera Ambilight.
+- Solid custom color.
+- Rainbow flow.
+- BPM-driven House Pulse, Color Beat, Beat Chase, Beat Strobe, and Plasma.
+- Live microphone mode.
+- LEDs off.
+
+The BPM modes do not require a microphone. Set their BPM to match a track. The
+microphone mode reacts to actual volume, bass energy, and detected beats.
+
+### Laptop microphone
+
+The browser microphone button works only when the browser considers the page a
+secure context (HTTPS or localhost). Browsers commonly block microphone access
+on a plain `http://ambilight.local` page. The reliable laptop option is the
+included audio client:
+
+```bash
+cd pi
+python3 -m venv audio-venv
+source audio-venv/bin/activate
+pip install -r requirements-audio.txt
+python audio_client.py --server ws://ambilight.local:8765
+```
+
+macOS will ask for microphone permission for Terminal or your terminal app.
+Press Ctrl+C to stop. No audio recording leaves the laptop: the client sends
+only normalized level, bass, and beat values. If mDNS is unavailable, replace
+`ambilight.local` with the Pi IP address.
 
 ## Latency Tuning
 

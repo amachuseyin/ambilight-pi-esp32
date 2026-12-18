@@ -108,6 +108,8 @@ def clamp_u8(value):
 
 
 CHANNEL_ORDERS = ("rgb", "rbg", "grb", "gbr", "brg", "bgr")
+LED_MODES = ("camera", "solid", "rainbow", "party", "off")
+PARTY_EFFECTS = ("audio", "house", "color_beat", "chase", "strobe", "plasma", "rainbow")
 
 
 def apply_saturation(r, g, b, saturation):
@@ -235,11 +237,14 @@ def colors_from_zones(frame, zones, args):
     return rgb[:, order].tolist()
 
 
-def edge_rects(width, height, top_z, bottom_z, left_z, right_z, sample_depth, sample_inset):
+def edge_rects(width, height, top_z, bottom_z, left_z, right_z, sample_depth, sample_inset, edge_insets=None):
     depth_v = max(1, int(height * sample_depth))
     depth_h = max(1, int(width * sample_depth))
-    inset_v = max(0, int(height * sample_inset))
-    inset_h = max(0, int(width * sample_inset))
+    edge_insets = edge_insets or {}
+    top_inset_v = max(0, int(height * edge_insets.get("top", sample_inset)))
+    bottom_inset_v = max(0, int(height * edge_insets.get("bottom", sample_inset)))
+    left_inset_h = max(0, int(width * edge_insets.get("left", sample_inset)))
+    right_inset_h = max(0, int(width * edge_insets.get("right", sample_inset)))
 
     rects = {
         "left": [],
@@ -253,7 +258,7 @@ def edge_rects(width, height, top_z, bottom_z, left_z, right_z, sample_depth, sa
     for i in range(left_z):
         y1 = int(height - i * seg_h)
         y0 = int(height - (i + 1) * seg_h)
-        x0 = min(width - 1, inset_h)
+        x0 = min(width - 1, left_inset_h)
         x1 = min(width, x0 + depth_h)
         rects["left"].append((x0, max(0, y0), max(x0 + 1, x1), max(y0 + 1, y1)))
 
@@ -262,7 +267,7 @@ def edge_rects(width, height, top_z, bottom_z, left_z, right_z, sample_depth, sa
     for i in range(top_z):
         x0 = int(i * seg_w)
         x1 = int((i + 1) * seg_w)
-        y0 = min(height - 1, inset_v)
+        y0 = min(height - 1, top_inset_v)
         y1 = min(height, y0 + depth_v)
         rects["top"].append((x0, y0, max(x0 + 1, x1), max(y0 + 1, y1)))
 
@@ -271,7 +276,7 @@ def edge_rects(width, height, top_z, bottom_z, left_z, right_z, sample_depth, sa
     for i in range(right_z):
         y0 = int(i * seg_h)
         y1 = int((i + 1) * seg_h)
-        x2 = max(1, width - inset_h)
+        x2 = max(1, width - right_inset_h)
         x1 = max(0, x2 - depth_h)
         rects["right"].append((x1, y0, x2, max(y0 + 1, y1)))
 
@@ -280,19 +285,39 @@ def edge_rects(width, height, top_z, bottom_z, left_z, right_z, sample_depth, sa
     for i in range(bottom_z):
         x1 = int(width - i * seg_w)
         x0 = int(width - (i + 1) * seg_w)
-        y2 = max(1, height - inset_v)
+        y2 = max(1, height - bottom_inset_v)
         y1 = max(0, y2 - depth_v)
         rects["bottom"].append((max(0, x0), y1, max(x0 + 1, x1), y2))
 
     return rects
 
 
-def ordered_zone_rects(width, height, top_z, bottom_z, left_z, right_z, sample_depth, sample_inset, led_order):
-    rects = edge_rects(width, height, top_z, bottom_z, left_z, right_z, sample_depth, sample_inset)
+def ordered_zone_rects(width, height, top_z, bottom_z, left_z, right_z, sample_depth, sample_inset, led_order, edge_insets=None):
+    rects = edge_rects(width, height, top_z, bottom_z, left_z, right_z, sample_depth, sample_inset, edge_insets)
     zones = []
     for edge in led_order.split("-"):
         zones.extend(rects[edge])
     return zones
+
+
+def build_zones(args, width, height):
+    return ordered_zone_rects(
+        width,
+        height,
+        args.zones_top,
+        args.zones_bottom,
+        args.zones_left,
+        args.zones_right,
+        args.sample_depth,
+        args.sample_inset,
+        args.led_order,
+        {
+            "top": args.top_sample_inset,
+            "right": args.right_sample_inset,
+            "bottom": args.bottom_sample_inset,
+            "left": args.left_sample_inset,
+        },
+    )
 
 
 def color_from_bgr(bgr, color_order):
@@ -368,6 +393,105 @@ def mock_colors(n_total, t, color_order):
     return colors
 
 
+def normalize_hex_color(value):
+    value = str(value).strip().lower()
+    if not value.startswith("#"):
+        value = f"#{value}"
+    if len(value) != 7:
+        raise ValueError("color must use #rrggbb format")
+    int(value[1:], 16)
+    return value
+
+
+def ordered_rgb_color(r, g, b, color_order):
+    channels = {"r": clamp_u8(r), "g": clamp_u8(g), "b": clamp_u8(b)}
+    return [channels[name] for name in color_order]
+
+
+def hex_rgb(value):
+    value = normalize_hex_color(value)
+    return tuple(int(value[i : i + 2], 16) for i in (1, 3, 5))
+
+
+def mix_rgb(first, second, amount):
+    amount = max(0.0, min(1.0, float(amount)))
+    return tuple(a + (b - a) * amount for a, b in zip(first, second))
+
+
+def scale_rgb(color, amount):
+    return tuple(channel * max(0.0, amount) for channel in color)
+
+
+def mode_colors(args, n_total, elapsed):
+    if args.led_mode == "off":
+        return [[0, 0, 0] for _ in range(n_total)]
+
+    if args.led_mode == "solid":
+        value = normalize_hex_color(args.solid_color)
+        r, g, b = (int(value[i : i + 2], 16) for i in (1, 3, 5))
+        color = ordered_rgb_color(r, g, b, args.color_order)
+        return [color.copy() for _ in range(n_total)]
+
+    speed = max(0.1, float(args.party_speed))
+    effect = getattr(args, "party_effect", "rainbow")
+    bpm = max(40.0, min(240.0, float(getattr(args, "party_bpm", 124.0))))
+    intensity = max(0.05, min(1.0, float(getattr(args, "party_intensity", 0.85))))
+    color_a = hex_rgb(getattr(args, "party_color_1", "#ff006e"))
+    color_b = hex_rgb(getattr(args, "party_color_2", "#00d9ff"))
+    audio_age = time.time() - getattr(args, "_last_audio_update", 0.0)
+    audio_level = max(0.0, min(1.0, float(getattr(args, "audio_level", 0.0)))) if audio_age < 1.0 else 0.0
+    audio_bass = max(0.0, min(1.0, float(getattr(args, "audio_bass", 0.0)))) if audio_age < 1.0 else 0.0
+    audio_beat = max(0.0, min(1.0, float(getattr(args, "audio_beat", 0.0)))) if audio_age < 0.35 else 0.0
+    beats = elapsed * bpm / 60.0
+    beat_index = int(beats)
+    beat_phase = beats % 1.0
+    kick = float(np.exp(-beat_phase * 8.0))
+    colors = []
+    for i in range(n_total):
+        position = i / max(1, n_total)
+        if args.led_mode != "party" or effect == "rainbow":
+            hue = (position + elapsed * speed * 0.04) % 1.0
+            r, g, b = colorsys.hsv_to_rgb(hue, 1.0, 1.0)
+            rgb = (r * 255, g * 255, b * 255)
+        elif effect == "audio":
+            # Live levels arrive from the dashboard or laptop audio client.
+            # Bass expands a pulse around the perimeter, while detected beats
+            # flash the accent color without requiring audio hardware on the Pi.
+            wave = 0.5 + 0.5 * np.sin((position * (2.0 + audio_bass * 4.0) - elapsed * speed * (0.3 + audio_level)) * np.pi * 2.0)
+            base = mix_rgb(color_a, color_b, wave)
+            beat_color = mix_rgb(base, color_b, audio_beat)
+            energy = 0.06 + audio_level * 0.55 + audio_bass * 0.35 + audio_beat * 0.55
+            rgb = scale_rgb(beat_color, intensity * min(1.25, energy))
+        elif effect == "house":
+            # Four-on-the-floor kick: a whole-strip pulse plus a travelling
+            # highlight, synchronized to the configured BPM.
+            blend = 0.5 + 0.5 * np.sin((position * 2.0 - beats * speed * 0.25) * np.pi * 2.0)
+            base = mix_rgb(color_a, color_b, blend)
+            highlight = max(0.0, 1.0 - abs(position - ((beats * 0.125 * speed) % 1.0)) * 8.0)
+            rgb = scale_rgb(base, intensity * (0.12 + 0.70 * kick + 0.35 * highlight))
+        elif effect == "color_beat":
+            primary, secondary = (color_a, color_b) if beat_index % 2 == 0 else (color_b, color_a)
+            spread = 0.5 + 0.5 * np.sin((position * 2.0 + beat_index * 0.5) * np.pi * 2.0)
+            rgb = scale_rgb(mix_rgb(primary, secondary, spread * (1.0 - kick)), intensity * (0.18 + 0.82 * kick))
+        elif effect == "chase":
+            head = (beats * speed * 0.25) % 1.0
+            distance = min((position - head) % 1.0, (head - position) % 1.0)
+            trail = max(0.0, 1.0 - distance * 10.0)
+            rgb = scale_rgb(mix_rgb(color_b, color_a, trail), intensity * (0.08 + 0.92 * trail))
+        elif effect == "strobe":
+            on = beat_phase < 0.13
+            selected = color_a if beat_index % 2 == 0 else color_b
+            rgb = scale_rgb(selected, intensity if on else 0.0)
+        else:  # plasma
+            wave_a = np.sin((position * 3.0 + beats * speed * 0.18) * np.pi * 2.0)
+            wave_b = np.sin((position * 7.0 - beats * speed * 0.11) * np.pi * 2.0)
+            blend = (wave_a + wave_b + 2.0) / 4.0
+            shimmer = 0.35 + 0.65 * (0.5 + 0.5 * np.sin((position * 5.0 + beats * 0.25) * np.pi * 2.0))
+            rgb = scale_rgb(mix_rgb(color_a, color_b, blend), intensity * shimmer)
+        colors.append(ordered_rgb_color(*rgb, args.color_order))
+    return colors
+
+
 def make_mock_frame(colors, top, bottom, left, right, color_order, width=320, height=180):
     image = np.zeros((height, width, 3), dtype=np.uint8)
     rects = ordered_zone_rects(
@@ -408,7 +532,10 @@ def draw_preview(frame, zones):
     return preview
 
 
-def encode_frame_jpeg(frame_bgr, quality):
+def encode_frame_jpeg(frame, quality, color_space="bgr"):
+    frame_bgr = frame
+    if color_space == "rgb":
+        frame_bgr = cv2.cvtColor(frame, cv2.COLOR_RGB2BGR)
     h, w = frame_bgr.shape[:2]
     max_width = 960
     if w > max_width:
@@ -558,6 +685,7 @@ def perspective_matrix(corners, output_width, output_height):
 
 
 def open_camera(args):
+    sensor_fps = max(float(args.fps), float(args.performance_fps))
     if args.backend == "picamera2":
         try:
             from picamera2 import Picamera2
@@ -567,7 +695,7 @@ def open_camera(args):
         picam2 = None
         try:
             picam2 = Picamera2()
-            frame_us = int(1_000_000 / args.fps)
+            frame_us = int(1_000_000 / sensor_fps)
             config = picam2.create_video_configuration(
                 main={"size": (args.width, args.height), "format": "BGR888"},
                 buffer_count=2,
@@ -593,7 +721,7 @@ def open_camera(args):
     cap = cv2.VideoCapture(args.camera_index)
     cap.set(cv2.CAP_PROP_FRAME_WIDTH, args.width)
     cap.set(cv2.CAP_PROP_FRAME_HEIGHT, args.height)
-    cap.set(cv2.CAP_PROP_FPS, args.fps)
+    cap.set(cv2.CAP_PROP_FPS, sensor_fps)
     if not cap.isOpened():
         raise RuntimeError(f"Could not open OpenCV camera index {args.camera_index}.")
     return cap
@@ -639,9 +767,6 @@ def close_camera(args, camera):
 
 
 def process_frame(frame, args, matrix):
-    if args.rotate != 0.0:
-        frame = rotate_frame(frame, args.rotate)
-
     active_matrix = matrix
     if args.auto_screen_detect:
         detected = detect_screen_corners(frame, args)
@@ -650,6 +775,8 @@ def process_frame(frame, args, matrix):
 
     if active_matrix is not None:
         processed = cv2.warpPerspective(frame, active_matrix, (args.persp_width, args.persp_height))
+        if args.rotate != 0.0:
+            processed = rotate_frame(processed, args.rotate)
         if args.blackbar_detect:
             processed = crop_black_bars(processed, args.blackbar_threshold, args.blackbar_margin, args)
             processed = cv2.resize(processed, (args.persp_width, args.persp_height), interpolation=cv2.INTER_AREA)
@@ -662,6 +789,8 @@ def process_frame(frame, args, matrix):
         args.crop_left,
         args.crop_right,
     )
+    if args.rotate != 0.0:
+        processed = rotate_frame(processed, args.rotate)
     out_h, out_w = processed.shape[:2]
     if args.blackbar_detect:
         processed = crop_black_bars(processed, args.blackbar_threshold, args.blackbar_margin, args)
@@ -670,6 +799,19 @@ def process_frame(frame, args, matrix):
 
 
 CALIBRATION_FIELDS = {
+    "rotate": float,
+    "led_mode": str,
+    "solid_color": normalize_hex_color,
+    "party_speed": float,
+    "party_effect": str,
+    "party_bpm": float,
+    "party_intensity": float,
+    "party_color_1": normalize_hex_color,
+    "party_color_2": normalize_hex_color,
+    "audio_level": float,
+    "audio_bass": float,
+    "audio_beat": float,
+    "send_frame": parse_bool,
     "red_gain": float,
     "green_gain": float,
     "blue_gain": float,
@@ -679,6 +821,12 @@ CALIBRATION_FIELDS = {
     "color_order": str,
     "color_matrix": parse_color_matrix,
     "brightness": float,
+    "sample_depth": float,
+    "sample_inset": float,
+    "top_sample_inset": float,
+    "right_sample_inset": float,
+    "bottom_sample_inset": float,
+    "left_sample_inset": float,
     "blackbar_detect": parse_bool,
     "blackbar_threshold": float,
     "blackbar_margin": float,
@@ -703,6 +851,21 @@ def calibration_config(args):
         "right": args.zones_right,
         "total": args.zones_top + args.zones_bottom + args.zones_left + args.zones_right,
         "led_order": args.led_order,
+        "rotate": args.rotate,
+        "led_mode": args.led_mode,
+        "solid_color": args.solid_color,
+        "party_speed": args.party_speed,
+        "party_effect": args.party_effect,
+        "party_bpm": args.party_bpm,
+        "party_intensity": args.party_intensity,
+        "party_color_1": args.party_color_1,
+        "party_color_2": args.party_color_2,
+        "audio_level": args.audio_level,
+        "audio_bass": args.audio_bass,
+        "audio_beat": args.audio_beat,
+        "send_frame": args.send_frame,
+        "preview_fps": args.preview_fps,
+        "performance_fps": args.performance_fps,
         "led_offset": args.led_offset,
         "color_order": args.color_order,
         "brightness": args.brightness,
@@ -715,6 +878,10 @@ def calibration_config(args):
         "auto_samples": args.auto_samples,
         "sample_depth": args.sample_depth,
         "sample_inset": args.sample_inset,
+        "top_sample_inset": args.top_sample_inset,
+        "right_sample_inset": args.right_sample_inset,
+        "bottom_sample_inset": args.bottom_sample_inset,
+        "left_sample_inset": args.left_sample_inset,
         "blackbar_detect": args.blackbar_detect,
         "blackbar_threshold": args.blackbar_threshold,
         "blackbar_margin": args.blackbar_margin,
@@ -756,13 +923,35 @@ def apply_calibration_update(args, data):
             continue
         if field == "color_order" and value not in CHANNEL_ORDERS:
             continue
-        if field in {"red_gain", "green_gain", "blue_gain", "saturation", "black_level", "brightness", "smoothing_attack", "smoothing_decay", "smoothing_threshold"} and value < 0:
+        if field == "led_mode" and value not in LED_MODES:
+            continue
+        if field == "rotate" and not -15.0 <= value <= 15.0:
+            continue
+        if field == "party_speed" and not 0.1 <= value <= 10.0:
+            continue
+        if field == "party_effect" and value not in PARTY_EFFECTS:
+            continue
+        if field == "party_bpm" and not 40.0 <= value <= 240.0:
+            continue
+        if field == "party_intensity" and not 0.05 <= value <= 1.0:
+            continue
+        if field in {"audio_level", "audio_bass", "audio_beat"} and not 0.0 <= value <= 1.0:
+            continue
+        if field in {"red_gain", "green_gain", "blue_gain", "saturation", "black_level", "brightness", "sample_depth", "sample_inset", "top_sample_inset", "right_sample_inset", "bottom_sample_inset", "left_sample_inset", "smoothing_attack", "smoothing_decay", "smoothing_threshold"} and value < 0:
             continue
         if field == "brightness" and value > 1:
+            continue
+        if field == "sample_depth" and value > 0.5:
+            continue
+        if field in {"sample_inset", "top_sample_inset", "right_sample_inset", "bottom_sample_inset", "left_sample_inset"} and value > 0.25:
             continue
         if field in {"smoothing_attack", "smoothing_decay"} and value > 1:
             continue
         setattr(args, field, value)
+        if field in {"audio_level", "audio_bass", "audio_beat"}:
+            args._last_audio_update = time.time()
+        if field in {"sample_depth", "sample_inset", "top_sample_inset", "right_sample_inset", "bottom_sample_inset", "left_sample_inset"}:
+            args._zones_dirty = True
         changed.append(field)
     return changed
 
@@ -869,17 +1058,7 @@ async def run(args):
     if zone_width <= 0 or zone_height <= 0:
         raise ValueError("Crop/perspective output dimensions must be positive.")
 
-    zones = ordered_zone_rects(
-        zone_width,
-        zone_height,
-        args.zones_top,
-        args.zones_bottom,
-        args.zones_left,
-        args.zones_right,
-        args.sample_depth,
-        args.sample_inset,
-        args.led_order,
-    )
+    zones = build_zones(args, zone_width, zone_height)
     matrix = (
         perspective_matrix(args.corners, args.persp_width, args.persp_height)
         if args.corners is not None
@@ -917,7 +1096,10 @@ async def run(args):
                 loop_start = time.time()
 
                 if args.mock:
-                    colors = mock_colors(n_total, time.time() - t0, args.color_order)
+                    if args.led_mode == "camera":
+                        colors = mock_colors(n_total, time.time() - t0, args.color_order)
+                    else:
+                        colors = mode_colors(args, n_total, time.time() - t0)
                     processed = make_mock_frame(
                         colors,
                         args.zones_top,
@@ -933,6 +1115,9 @@ async def run(args):
                         await asyncio.sleep(0.01)
                         continue
                     processed = process_frame(raw, args, matrix)
+                    if getattr(args, "_zones_dirty", False):
+                        zones = build_zones(args, processed.shape[1], processed.shape[0])
+                        args._zones_dirty = False
 
                     if args.pending_auto_sample:
                         sample_name = args.pending_auto_sample
@@ -989,32 +1174,48 @@ async def run(args):
                             f"target RGB {patch['target_rgb']}; solved={solved is not None}"
                         )
 
-                    colors = colors_from_zones(processed, zones, args)
+                    if args.led_mode == "camera":
+                        colors = colors_from_zones(processed, zones, args)
+                    else:
+                        colors = mode_colors(args, n_total, time.time() - t0)
 
                 colors = apply_led_offset(colors, args.led_offset)
                 colors = smooth_led_colors(args, colors)
                 colors = apply_brightness(colors, args.brightness)
-                payload = {"type": "frame", "colors": colors}
+                preview_payload = None
 
                 if args.send_frame and loop_count % args.frame_every == 0:
                     frame_to_send = draw_preview(processed, zones) if args.preview else processed
-                    encoded = encode_frame_jpeg(frame_to_send, args.frame_quality)
+                    encoded = encode_frame_jpeg(frame_to_send, args.frame_quality, args.preview_color_space)
                     if encoded:
                         # Keep both names for compatibility with the two server/page versions
                         # shown in your terminal history.
-                        payload["image"] = encoded
-                        payload["frame"] = encoded
+                        preview_payload = {
+                            "type": "frame",
+                            "colors": colors,
+                            "image": encoded,
+                            "frame": encoded,
+                        }
 
                 frame_sequence = (frame_sequence + 1) & 0xFFFFFFFF
                 if args.output_transport == "udp":
                     if udp_socket is not None and udp_target is not None:
                         with contextlib.suppress(OSError):
                             udp_socket.sendto(encode_binary_frame(colors, frame_sequence, "AMB2"), udp_target)
-                    if loop_count % max(1, int(args.fps)) == 0:
+                    if preview_payload is not None:
+                        preview_payload["seq"] = frame_sequence
+                        await websocket.send(json.dumps(preview_payload))
+                    elif loop_count % max(1, int(args.performance_fps)) == 0:
                         await websocket.send(json.dumps(calibration_config(args)))
-                elif args.binary_output and not args.send_frame:
+                elif args.binary_output:
                     await websocket.send(encode_binary_frame(colors, frame_sequence, args.binary_protocol))
+                    if preview_payload is not None:
+                        preview_payload["seq"] = frame_sequence
+                        await websocket.send(json.dumps(preview_payload))
                 else:
+                    payload = {"type": "frame", "colors": colors}
+                    if preview_payload is not None:
+                        payload.update(preview_payload)
                     payload["seq"] = frame_sequence
                     await websocket.send(json.dumps(payload))
 
@@ -1028,7 +1229,8 @@ async def run(args):
                     last_fps_report = now
 
                 elapsed = time.time() - loop_start
-                target_frame_time = 1.0 / args.fps
+                target_fps = args.preview_fps if args.send_frame else args.performance_fps
+                target_frame_time = 1.0 / max(1.0, target_fps)
                 await asyncio.sleep(max(0.0, target_frame_time - elapsed))
     except (ConnectionRefusedError, OSError) as exc:
         print(f"Connection failed: {exc}")
@@ -1057,6 +1259,8 @@ def parse_args():
     p.add_argument("--width", type=int, default=DEFAULT_WIDTH)
     p.add_argument("--height", type=int, default=DEFAULT_HEIGHT)
     p.add_argument("--fps", type=float, default=DEFAULT_FPS)
+    p.add_argument("--preview-fps", type=float, default=20.0)
+    p.add_argument("--performance-fps", type=float, default=50.0)
 
     p.add_argument("--zones-top", type=int, default=DEFAULT_ZONES_TOP)
     p.add_argument("--zones-bottom", type=int, default=DEFAULT_ZONES_BOTTOM)
@@ -1082,6 +1286,15 @@ def parse_args():
         default=DEFAULT_SAMPLE_INSET,
         help="Move edge sampling inward by this fraction of width/height to avoid black bezels/borders.",
     )
+    p.add_argument(
+        "--bottom-sample-inset",
+        type=float,
+        default=DEFAULT_SAMPLE_INSET,
+        help="Move only the bottom sampling band upward by this fraction of corrected frame height.",
+    )
+    p.add_argument("--top-sample-inset", type=float, default=DEFAULT_SAMPLE_INSET)
+    p.add_argument("--right-sample-inset", type=float, default=DEFAULT_SAMPLE_INSET)
+    p.add_argument("--left-sample-inset", type=float, default=DEFAULT_SAMPLE_INSET)
     p.add_argument("--black-level", type=float, default=35.0)
     p.add_argument(
         "--led-order",
@@ -1112,6 +1325,14 @@ def parse_args():
         default=0,
         help="Rotate the final color list by N LEDs for fine physical start-point alignment.",
     )
+    p.add_argument("--led-mode", choices=LED_MODES, default="camera")
+    p.add_argument("--solid-color", type=normalize_hex_color, default="#ff6600")
+    p.add_argument("--party-speed", type=float, default=1.0)
+    p.add_argument("--party-effect", choices=PARTY_EFFECTS, default="house")
+    p.add_argument("--party-bpm", type=float, default=124.0)
+    p.add_argument("--party-intensity", type=float, default=0.85)
+    p.add_argument("--party-color-1", type=normalize_hex_color, default="#ff006e")
+    p.add_argument("--party-color-2", type=normalize_hex_color, default="#00d9ff")
     p.add_argument(
         "--picamera-color-space",
         choices=["bgr", "rgb"],
@@ -1123,6 +1344,7 @@ def parse_args():
     p.add_argument("--no-frame", dest="send_frame", action="store_false")
     p.add_argument("--frame-quality", type=int, default=45)
     p.add_argument("--frame-every", type=int, default=5)
+    p.add_argument("--preview-color-space", choices=["bgr", "rgb"], default="bgr")
     p.add_argument("--blackbar-detect", action="store_true", default=False)
     p.add_argument("--blackbar-threshold", type=float, default=22.0)
     p.add_argument("--blackbar-margin", type=float, default=0.02)
@@ -1156,6 +1378,8 @@ def parse_args():
         load_config_into_args(args, args.config)
     if args.fps <= 0:
         p.error("--fps must be > 0")
+    if args.preview_fps <= 0 or args.performance_fps <= 0:
+        p.error("--preview-fps and --performance-fps must be > 0")
     if args.frame_every <= 0:
         p.error("--frame-every must be > 0")
     if not (0.0 < args.sample_depth <= 0.5):
@@ -1184,10 +1408,23 @@ def parse_args():
         p.error("--output-transport must be websocket or udp")
     if not (1 <= int(args.udp_port) <= 65535):
         p.error("--udp-port must be between 1 and 65535")
+    if not -15.0 <= args.rotate <= 15.0:
+        p.error("--rotate must be between -15 and 15 degrees")
+    if not 0.1 <= args.party_speed <= 10.0:
+        p.error("--party-speed must be between 0.1 and 10")
+    if not 40.0 <= args.party_bpm <= 240.0:
+        p.error("--party-bpm must be between 40 and 240")
+    if not 0.05 <= args.party_intensity <= 1.0:
+        p.error("--party-intensity must be between 0.05 and 1")
     args.auto_samples = {}
     args.pending_auto_sample = None
     args.pending_patch_sample = None
     args._smoothed_colors = None
+    args._zones_dirty = False
+    args.audio_level = 0.0
+    args.audio_bass = 0.0
+    args.audio_beat = 0.0
+    args._last_audio_update = 0.0
     return args
 
 
@@ -1205,12 +1442,24 @@ def load_config_into_args(args, config_path):
         "crop_bottom": "crop_bottom",
         "crop_left": "crop_left",
         "crop_right": "crop_right",
+        "preview": "preview",
+        "preview_color_space": "preview_color_space",
+        "preview_fps": "preview_fps",
+        "performance_fps": "performance_fps",
         "send_frame": "send_frame",
         "frame_quality": "frame_quality",
         "frame_every": "frame_every",
         "black_level": "black_level",
         "led_order": "led_order",
         "led_offset": "led_offset",
+        "led_mode": "led_mode",
+        "solid_color": "solid_color",
+        "party_speed": "party_speed",
+        "party_effect": "party_effect",
+        "party_bpm": "party_bpm",
+        "party_intensity": "party_intensity",
+        "party_color_1": "party_color_1",
+        "party_color_2": "party_color_2",
         "picamera_color_space": "picamera_color_space",
         "color_order": "color_order",
         "brightness": "brightness",
@@ -1220,6 +1469,10 @@ def load_config_into_args(args, config_path):
         "saturation": "saturation",
         "sample_depth": "sample_depth",
         "sample_inset": "sample_inset",
+        "top_sample_inset": "top_sample_inset",
+        "right_sample_inset": "right_sample_inset",
+        "bottom_sample_inset": "bottom_sample_inset",
+        "left_sample_inset": "left_sample_inset",
         "blackbar_detect": "blackbar_detect",
         "blackbar_threshold": "blackbar_threshold",
         "blackbar_margin": "blackbar_margin",
